@@ -83,7 +83,7 @@ svg{width:100%;height:auto;display:block}.top svg{width:84px;flex:none}.note{fon
 <p class="note">The Fitness Score reads about ${k.garminVo2.offset.toFixed(1)} points higher than Garmin on average. What matters is that the two move together. It updates after every run, with decimals.</p></section>
 <section><h2>Every run's score</h2>${scoreChart()}
 <div class="legend"><span><i style="background:${C.forest}"></i>Run</span><span><i style="background:${C.gold};height:8px;width:8px;border-radius:50%"></i>Race</span><span><i style="background:${C.red}"></i>Trend (median of nearby runs)</span></div></section>
-<h2 style="margin-top:24px">Where a score comes from</h2><p class="lede">Each score is three factors, like a sleep score's breakdown.</p>
+<h2 style="margin-top:24px">Where a score comes from</h2><p class="lede">Each score is three factors, like a sleep score's breakdown. Your Run Score compares a run with every run you've done, so early runs score lower even when they felt just as hard. That's your fitness growing, not a bad run. It's a trend line, not a verdict: trust how it felt.</p>
 <div class="cards">${picks.map(([r, t]) => card(r, t)).join("")}</div>
 </main></body></html>`;
 fs.writeFileSync(path.join(root, "data-private", "report.html"), html);

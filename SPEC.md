@@ -250,6 +250,13 @@ Also:
 
 ## 10. Run Score and Fitness Score (the rigorous part)
 
+**What the Run Score is (definition, decided 2026-11-30).** *How much running your body delivered on a given day, measured against every run you've ever done.* Perceived effort is the input: how hard it felt. The Run Score is the output: what that effort produced (pace for the conditions, how your heart handled it, how big the run was) on your all-time scale.
+- **Why it's new:** runners already track perceived effort (RPE) for how a run felt; that needs no calculation. Nothing measured what the effort *delivered* relative to your own history, and that's the gap the Run Score fills. The page has to make this very clear, because people will look at an old run they felt great on, see a low score, and be confused. The answer, on the card itself: "You've gotten fitter since. The same effort now gets you more."
+- Because the scale is your whole history, **earlier runs naturally score lower than recent ones at the same perceived effort.** Rising scores mean you're getting more out of the same effort, which is the point.
+- So the score is **not** perceived effort and doesn't replace it. Read the two together: a hard-feeling run with a high score is a breakthrough, and a hard-feeling run with a low score is a day to rest or look into.
+- On the page (short version): "Your Run Score compares this run with every run you've done. Early runs score lower even when they felt just as hard. That's your fitness growing, not a bad run. It's a trend line, not a verdict; trust how it felt."
+- Every athlete is calibrated on their own runs (efficiency profile below), so scores aren't comparable between people. A 90 for one runner isn't a 90 for another.
+
 One model, two numbers:
 
 - **Run Score, 1–100:** every run you've ever done on one scale. Early runs land low (around 20). As you get fitter, typical runs climb to 50–70, and PRs, great long runs and days where your heart rate was much lower than usual reach 90+. Two runs on the same route score differently if their pace and heart rate differ.
@@ -341,6 +348,67 @@ Code: `src/fit.js`, `src/strava.js`, `src/score.js`, with `tools/analyze.js` (pi
 - **Licensing to check before launch:** Open-Meteo's free API is for non-commercial use; a commercial product needs their paid plan.
 
 **Garmin input (built).** `src/garmin.js` reads `summarizedActivities.json` (cm and ms units) and matches the FIT files inside `DI-Connect-Uploaded-Files/*.zip` by start time (`src/zip.js`, no dependencies). Run with `SOURCE=garmin node tools/analyze.js`. First athlete, Garmin only: 1,011 FIT files matched; Fitness Score vs Garmin VO₂max r = 0.91. Garmin titles are automatic, so races can't be found by name (only matters for validation). Upload instructions for Garmin users: Garmin account → Data Management → Export Your Data. Garmin emails a zip, which can take a few days; check the current wording before launch.
+
+### Efficiency profile: every athlete is calibrated on their own runs (decided 2026-11-30)
+People respond differently to heat, hills, rough ground, stops and intensity. So none of these effects is one global number. Each athlete gets an **efficiency profile** learned automatically from their own upload, with no manual feedback needed.
+
+**What's in the profile** (each is a per-athlete number with an uncertainty):
+- max HR; the intensity calibration (how their heart rate scales from easy to hard)
+- **heat:** extra effort per °C above their usual temperature (weather lookup)
+- **hills:** uphill and downhill cost multipliers on the grade curve. Some people brake on descents and some fly down them
+- **terrain:** extra cost of running on dirt, trails or grass
+- **stops:** how fast their heart rate recovers during a stop (the 60 s recovery constant), and whether they come back slower
+- the personal distance curve (already per athlete)
+
+**How it's learned without labels.** The signal is self-supervised. For every run, compare the run's fitness estimate with the athlete's fitness the day before (so fitness cancels out). Then ask how much of what's left heat, hills, terrain and stops explain, *for this person*. That's a regression on their own runs, the same way the intensity calibration is fit now.
+
+**How it stays honest with little data: start from a prior, then adjust.** Each effect starts at a population value (published physiology at first; later the average across Split Screen users) and moves toward the athlete's own estimate only as far as their data supports. Formally it's a hierarchical (partial-pooling) model: the per-athlete value is a precision-weighted average of the population value and the athlete's own fit. Someone with 5 hot runs stays near the population heat effect; someone with 200 gets their own. This is also what fixes the problem the first athlete's data showed: too few hot runs to learn heat alone.
+
+**How each profile is checked automatically:** per athlete, fit on their earlier runs and predict heart rate on their later runs. An effect only moves away from the population value if it improves that athlete's own held-out predictions. Rachel's hand labels are used to test the *method*. They never train other people's profiles.
+
+**Shown to the athlete** as a card: "Your efficiency profile: you handle hills better than most runners (uphill cost 8% below typical); heat hits you harder than average; your heart rate recovers fast at stops." Each line shows how confident it is ("based on 31 hot runs" or "not enough hot runs yet").
+
+**Builds on what exists:** `fitIntensity` (per athlete, with a default when history is short), `estimateHrMax`, `distanceCurve`. To move into the profile: `TERRAIN_COST` (now a global 5%), the downhill rule, `RECOVERY_TAU_S` (now a global 60 s), and heat (not modeled yet).
+
+**Athlete feedback loop (2026-11-30).** The first athlete remembers individual runs, so her answers are saved as labels (`data-private/feedback.json`) and every model change gets checked against them. `tools/feedback.js` picks varied runs to ask about (top and bottom scores, good and off days, stop types, intervals, races). What the first round caught:
+- **Bug, fixed:** cards showed grade-adjusted pace without saying so, and elevation noise inflated it (6:58 shown vs a real 7:56). Smoothing is now tuned against Strava's own adjusted pace: held-out error went from 2.9% to 1.5%. Cards now show actual pace and adjusted pace side by side.
+- **Steep descents run carefully** (braking, jogging down) get too little credit from the Minetti curve. Strava's data-trained adjusted pace gives more. Next: a downhill model fit to real running, checked against Strava's adjusted pace on hilly runs (currently ~6–9% off).
+- **Navigation** is a common stop reason that heart rate can't separate from lights. Idea: a turn-around or route change right after the stop.
+- **Run-club regroup stops** are "breaks", but the athlete can be gassed at the same time. A stop can have more than one reason.
+- **Races without race words in the title** (a cross-country race named after the park) aren't found. In-app: a "Mark as race" button, which also gives labels across users.
+- **Product idea:** let every user give this feedback in the app ("Was this right?" on a score card). With consent, the answers (not the runs) become training labels across users.
+
+**Second feedback round (21 labeled runs; `node tools/labelcheck.js` checks them all).** Changes it led to:
+- **Walk-runs:** 25%+ of moving time slower than 15:00/mi. On hilly or trail runs, hill-adjusted pace is used instead, so hiking steep climbs doesn't count. Walk-runs get no Run Score and don't count toward fitness.
+- **Less certain runs are pulled toward the middle and say so on the card:** treadmill (watch pace indoors is unreliable) by half, and they also count 1/5 as much toward fitness; hand-entered runs by half, except races (an official result is the most accurate data there is); runs without heart rate by 20%, unless the pace matches their strongest runs (so a PR keeps its 100).
+- **Continuous speed work** (Igloi, fartlek: sprint, shuffle, sprint, with no stops) is found from 6+ bursts held 8 s or more, ≥20% faster than the athlete's normal pace, together 8%+ of moving time. A one-off GPS spike can't qualify, and neither can hike/jog alternation on a steep trail. The heart factor is left out (heart rate lags on short sprints), and the bursts are compared with the athlete's own bursts in other speed sessions.
+- **Card notes without score changes:** "First run in N days" (a lower score after a break or injury is fair, just acknowledged) and "Your longest run so far."
+- **Athlete corrections** (race / not a race, treadmill, this was a walk) override detection, like in-app buttons.
+- Speed wording fixed: the comparison is the athlete's strongest runs at that distance (top 10%), not one best-ever run.
+- Results: every label with an expectation now matches (PR track race 100; treadmill repeats 75; Igloi 51; walk-run not scored; sand run 84; comeback run 4). Race AUC 0.88; Garmin VO₂max r = 0.93.
+
+**Product principles from the athlete (2026-11-30):**
+- The score is a trend line, not a verdict. Say so on the page, like sleep scores do: "One number can't capture a run. Trust how it felt; use this to see trends."
+- It's fine to score a run low when the athlete was out of shape, coming back, or having a rough day, even a race or workout. Explain why instead of inflating it.
+- Perceived effort is what dedicated runners trust most. Strava's export has a "Perceived Exertion" column. For users who log it, it's the best check on the score (and a possible input).
+
+**Third feedback round (31 labels).**
+- **Bug, fixed: city runs got the hill adjustment backwards.** Every stoplight restarted the 1 km stretch, so a stop-heavy run kept only a few stretches, sometimes all downhill. The card used the middle stretch, so an 8.2 mi run with 788 ft of climbing read as downhill (10:05 adjusted vs 9:29 actual; Strava's adjusted pace was 9:05). Now short stops (under 1 minute) only pause a stretch, and the run's adjusted pace is the total over every stretch. Results: 492 runs comparable to Strava's adjusted pace (was 329), 2.0% typical error; 506 runs with full activity-file estimates (was 364); Garmin VO₂max r = 0.93; race AUC 0.89. That run's score went from 50 to 69 ("should be decently high").
+- Cards now show the average heart rate the athlete sees in Strava/Garmin (166). It used to show the steady-stretch median (180). The model still uses the steady stretches.
+- Matches now include: 5K time trial 87 ("83 is perfect"), 1200 repeats 77 ("75"), the sand run 94, and the long hilly run 69.
+- Still off: one run the athlete says she was "dying" on scores 54. A hilly run that felt good scores 45: its card says "a good day" against recent runs, but early 2024 sits low on the all-time scale, which is consistent with the definition.
+
+**Hills, round two (2026-11-30): the published curve over-credits descents.**
+- **Athlete's observation:** Strava's adjusted pace moves a lot on hilly runs (her rule of thumb: ~1 min/mi per 100 ft/mi). On her runs Strava's effect is ~32 s/mi at 100–150 ft/mi and ~105 s/mi above 150. Ours gave about 40% of that. `tools/hilleffect.js` prints the table.
+- **Not a smoothing problem:** our smoothed elevation shows slightly *more* climbing than Strava's.
+- **Cause: descents.** The Minetti curve says running downhill is very cheap, so descents made our adjusted pace look slow and cancelled the climbing credit. Matching Strava's adjusted pace needed 20% of the published downhill credit, applied only past −2% grade (braking happens on real descents; GPS jitter on flat ground must not count as climbing). More uphill cost made the match worse. Result: within a few s/mi of Strava from flat to 150 ft/mi; the 11 steepest runs still get less (65 vs 105 s/mi).
+- **COROS Effort Pace** (formula not public) also adjusts for grade only and *learns each runner's response to hills from their own history*, the same idea as our efficiency profile ([COROS](https://coros.com/stories/coros-metrics/effort-pace)).
+- **Two ways to learn an athlete's hill multipliers, and they disagreed:** (A) matching Strava's adjusted pace, and (B) heart rate only (hilly runs shouldn't look "less fit"). B is confounded by heart-rate lag on short climbs (hilly runs look fitter), so it can't stand alone yet. Decision: Strava users are anchored to Strava's adjusted pace per run, scaling our per-km values so the run's total hill effect matches Strava's (clamped ±25%), and that's the best measurement for that run. Garmin-only users use the learned curve (up 1.0, down 0.2 past −2%) as the population prior until a heart-rate-based method passes validation.
+- **Results:** Fitness Score vs Garmin VO₂max r = 0.94 (best so far); race AUC 0.88. A steep, braking-descent trail run went from 9 to 34. The hot-day and steep trail runs that are still low are low because of heart rate (hard, hot, "gassed"), which matches the definition.
+
+**Still wrong on the first athlete (next):**
+- **Steep trail runs score at the very bottom** (1–11), even though the athlete was working hard on brutal climbs and careful descents. The fix is the per-athlete hill profile (downhill braking, steep-climb cost), validated against Strava's adjusted pace on hilly runs (currently ~6–9% off).
+- A cross-country race where the athlete gave up still scores 98. The score reads it as an efficient run (moderate heart rate at a decent pace on XC terrain). Effort intent can't be seen in the data; perceived exertion would catch it.
 
 **Known issues / next:**
 - **GPS glitches can inflate pace** (one 3 mi park run reads 6:58/mi at 168 bpm, faster than the race PR from the same month). Add a stride-length check: speed ÷ cadence above the athlete's 99th percentile means suspect distance, so drop the heart factor.

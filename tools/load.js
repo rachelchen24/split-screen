@@ -7,7 +7,7 @@ import { importActivitiesCsv } from "../src/strava.js";
 import { importGarminSummaries, fitMatcher } from "../src/garmin.js";
 import { decodeFit } from "../src/fit.js";
 import { readZip } from "../src/zip.js";
-import { chunksFromRecords } from "../src/score.js";
+import { chunksFromRecords, anchorToReferenceGap } from "../src/score.js";
 
 export const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, "$1")), "..");
 const latest = pre => fs.readdirSync(root).filter(d => d.startsWith(pre)).sort().pop();
@@ -17,6 +17,7 @@ function attachFit(r, fit) {
   r.tz_offset_s = fit.tzOffset ?? r.tz_offset_s;
   r.indoor = fit.session?.subSport === 1 || !fit.records.some(p => p.lat !== null);
   r.chunks = chunksFromRecords(fit.records);
+  anchorToReferenceGap(r);                                                        // Strava runs with an adjusted pace
   const temps = fit.records.map(p => p.temp).filter(t => t !== null).sort((a, b) => a - b);
   r.watch_temp_c = temps.length > 30 ? temps[temps.length >> 1] : null;     // wrist sensor: reads warm
   const p0 = fit.records.find(p => p.lat !== null);

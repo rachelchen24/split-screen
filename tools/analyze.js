@@ -16,7 +16,24 @@ const runs = acts.filter(a => a.type === "run");
 const wxFile = path.join(root, "data-private", "weather", "runs.json");
 const wx = fs.existsSync(wxFile) ? JSON.parse(fs.readFileSync(wxFile, "utf8")) : {};
 for (const r of runs) r.weather = wx[r.id] || null;
+// the athlete's own corrections, like in-app "Mark as race" / "treadmill" / "this was a walk" buttons
+const fbFile = path.join(root, "data-private", "feedback.json");
+if (fs.existsSync(fbFile)) {
+  const localDay = r => new Date(r.ts + (r.tz_offset_s ?? -5 * 3600) * 1000).toISOString().slice(0, 10);
+  for (const l of JSON.parse(fs.readFileSync(fbFile, "utf8")).labels) {
+    const r = runs.find(x => x.name === l.name && Math.abs(Date.parse(localDay(x)) - Date.parse(l.date)) <= 864e5);
+    if (!r) continue;
+    if (typeof l.race === "boolean") r.is_race = l.race;
+    if (l.treadmill) r.indoor = true;
+    if (l.walkRun) r.forceWalk = true;
+  }
+}
+// context for the card: days since the previous run, and distance milestones
+{ let prev = null, longest = 0, n = 0;
+  for (const r of runs) { r.prevGapDays = prev ? (r.ts - prev) / 864e5 : null; r.longestSoFar = n >= 20 && r.distance_m > longest * 1.02;
+    longest = Math.max(longest, r.distance_m); prev = r.ts; n++; } }
 markIntervals(runs);
+for (const r of runs) if (r.forceWalk) r.walkRun = true;
 const h = estimateHrMax(acts);
 
 // 1. uncorrected model: used for heart-rate explanations ("X bpm lower than your recent runs predict")

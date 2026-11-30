@@ -47,16 +47,40 @@ export function estimateHrMax(acts) {
 }
 
 // ---------- 1 km chunks from an activity file's records ----------
-const SKIP_START_S = 300, CHUNK_M = 1000, GRADE_M = 50, GAP_S = 60, STOP_MPS = 0.5;
-export function chunksFromRecords(records) {
+const SKIP_START_S = 300, CHUNK_M = 1000, GAP_S = 60, STOP_MPS = 0.5;
+const WALK_MPS = 1609.344 / 900;     // 15:00 per mile: slower than this counts as walking
+const BURST_X = 1.3;                 // a burst: >= 1.3x the run's median moving speed, held 8 s or more
+// Grade-adjusted pace settings. GPS/barometer altitude jitters; because climbing costs more than descending
+// gives back, unsmoothed noise makes every run look hillier and the adjusted pace too fast. smoothM and
+// gradeM are tuned against Strava's own grade-adjusted pace (tools/gaptune.js). downFloor: below this grade
+// there's no extra downhill bonus (people brake on steep descents instead of running them freely).
+// tuned 2026-11-30: 15/50 -> 50/200 cut held-out error vs Strava GAP from 2.9% to 1.5% (hilly runs stay ~6-9%)
+// up / down: per-athlete multipliers on how far the Minetti curve moves from flat (efficiency profile:
+// some people pay more for climbs, some brake on descents). 1 = the published curve.
+// Hills (2026-11-30, tools/hilltune.js + tools/hilleffect.js): matching Strava's adjusted pace on the first
+// athlete's 492 runs needed far less downhill credit than the published curve (20% of it, past -2% grade);
+// more uphill cost made the match worse. Real runners brake on descents. Result: within a few s/mi of Strava
+// from flat to 150 ft/mi of climbing; the steepest runs (>150 ft/mi) still get less credit (65 vs 105 s/mi).
+// These are the prior; per-athlete values come from the efficiency profile.
+export const GAP_OPTS = { smoothM: 50, gradeM: 200, downFloor: null, up: 1, down: 0.2, downFrom: -0.02 };
+// Reduced downhill credit applies only past a gentle grade (downFrom, e.g. -2%): braking happens on real
+// descents, and GPS jitter on flat ground (symmetric fake ups and downs) must not net out as climbing.
+const slopeCost = (g, o) => {
+  const x = o.downFloor !== null && g < o.downFloor ? o.downFloor : g, m = minetti(x);
+  if (x >= 0) return 3.6 + (o.up ?? 1) * (m - 3.6);
+  const from = o.downFrom ?? 0;
+  if (x >= from) return m;
+  const m0 = minetti(from); return m0 + (o.down ?? 1) * (m - m0);
+};
+export function chunksFromRecords(records, o = GAP_OPTS) {
   const pts = records.filter(r => r.dist !== null && r.t).sort((a, b) => a.t - b.t);
   if (pts.length < 60) return [];
-  // smoothed altitude: median within +-15 m of distance
+  // smoothed altitude: median within +-smoothM of distance
   const alt = pts.map(p => p.alt);
   const hasAlt = alt.filter(x => x !== null).length > pts.length * 0.8;
   const salt = hasAlt ? pts.map((p, i) => {
-    const w = []; for (let j = i; j >= 0 && p.dist - pts[j].dist <= 15; j--) if (pts[j].alt !== null) w.push(pts[j].alt);
-    for (let j = i + 1; j < pts.length && pts[j].dist - p.dist <= 15; j++) if (pts[j].alt !== null) w.push(pts[j].alt);
+    const w = []; for (let j = i; j >= 0 && p.dist - pts[j].dist <= o.smoothM; j--) if (pts[j].alt !== null) w.push(pts[j].alt);
+    for (let j = i + 1; j < pts.length && pts[j].dist - p.dist <= o.smoothM; j++) if (pts[j].alt !== null) w.push(pts[j].alt);
     return w.length ? median(w) : null;
   }) : null;
   const chunks = [], segs = []; let moving = 0, resumedAt = 0, pausedS = 0, pauses = 0, stopRun = 0, segD = 0, segT = 0, stopAt = 0;
@@ -68,13 +92,16 @@ export function chunksFromRecords(records) {
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], dt = b.t - a.t, dd = b.dist - a.dist;
     if (dt <= 0 || dd < 0) continue;
-    // paused, stopped, or a long dropout: restart the chunk. Watches with smart recording log a point
-    // every few seconds, so a gap alone is not a pause unless it is long or nothing moved.
+    // paused, stopped, or a long dropout. Watches with smart recording log a point every few seconds, so a
+    // gap alone is not a pause unless it is long or nothing moved. Stopped time never counts toward a chunk.
     if (dt > GAP_S || (dt > 5 && dd / dt < STOP_MPS)) {
       if (stopRun === 0) { stopAt = a.dist - pts[0].dist; stopI = i - 1; }
-      c = null; sub = null; pausedS += dt; stopRun += dt; continue;
+      pausedS += dt; stopRun += dt; continue;
     }
-    // a stop of a minute or more is a real rest (heart rate drops, then lags on restart); a stoplight isn't
+    // A short stop (a light) only pauses the current chunk. A stop of a minute or more is a real rest (heart
+    // rate drops, then lags on restart), so the chunk restarts. Restarting on every light used to leave
+    // city runs with a few chunks that happened to be downhill, which skewed the hill adjustment.
+    if (stopRun >= 60) { c = null; sub = null; }
     if (stopRun >= 30) { pauses++; if (segD > 0) segs.push({ d: segD, t: segT }); segD = 0; segT = 0; }
     if (stopRun >= 60) resumedAt = moving;
     if (stopRun >= 10) stops.push({ at: stopAt, s: stopRun, i0: stopI, i1: i - 1 });
@@ -85,13 +112,13 @@ export function chunksFromRecords(records) {
     c.d += dd; c.t += dt; sub.d += dd;
     if (b.hr) { c.hrS += b.hr * dt; c.hrT += dt; }
     if (b.cad) { c.cadS += b.cad * dt; c.cadT += dt; }
-    if (sub.d >= GRADE_M) {
+    if (sub.d >= o.gradeM) {
       const g = salt && salt[i] !== null && salt[sub.i0] !== null ? Math.max(-0.3, Math.min(0.3, (salt[i] - salt[sub.i0]) / sub.d)) : 0;
-      c.gd += sub.d * minetti(g) / 3.6; sub = null;
+      c.gd += sub.d * slopeCost(g, o) / 3.6; sub = null;
     }
     if (c.d >= CHUNK_M) {
       if (sub) { c.gd += sub.d; sub = null; }
-      chunks.push({ speed: c.d / c.t, gap: c.gd / c.t, hr: c.hrT > c.t * 0.8 ? c.hrS / c.hrT : null,
+      chunks.push({ d: c.d, t: c.t, gd: c.gd, speed: c.d / c.t, gap: c.gd / c.t, hr: c.hrT > c.t * 0.8 ? c.hrS / c.hrT : null,
         cad: c.cadT ? c.cadS / c.cadT : null, mid: (c.start + moving) / 2 / 60, warm: c.warm });
       c = null;
     }
@@ -117,6 +144,32 @@ export function chunksFromRecords(records) {
       hrLow: during.length ? Math.min(...during) : null, spRun: runSpeed0 });
     delete x.i0; delete x.i1;
   }
+  // speed profile over moving time: how much was at walking pace, and short fast bursts (continuous speed work)
+  const sp = [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dt = b.t - a.t, dd = b.dist - a.dist;
+    if (dt > 0 && dd >= 0 && !(dt > GAP_S || (dt > 5 && dd / dt < STOP_MPS))) sp.push([b.t, dd / dt, dt]);
+  }
+  let slowS = 0; for (const [, v, dt] of sp) if (v < WALK_MPS) slowS += dt;
+  const bursts = [];
+  if (sp.length > 20) {
+    const med = median(sp.map(x => x[1]));
+    const sm = sp.map((x, i) => { let t = 0, n = 0; for (let j = i; j >= 0 && x[0] - sp[j][0] <= 6; j--) { t += sp[j][1]; n++; } return [x[0], t / n]; });
+    let b0 = null;
+    for (let i = 0; i <= sm.length; i++) {
+      const fast = i < sm.length && sm[i][1] >= BURST_X * med;
+      if (fast && b0 === null) b0 = i;
+      else if (!fast && b0 !== null) {
+        const dur = sm[i - 1][0] - sm[b0][0];
+        if (dur >= 8) bursts.push({ t: sm[b0][0], s: dur, v: sm.slice(b0, i).reduce((t, x) => t + x[1], 0) / (i - b0) });
+        b0 = null;
+      }
+    }
+  }
+  chunks.slowS = slowS; chunks.bursts = bursts;
+  // total climbing after smoothing, and from the raw altitude, to check smoothing isn't flattening real hills
+  if (salt) { let up = 0, upRaw = 0; for (let i = 1; i < pts.length; i++) { if (salt[i] !== null && salt[i - 1] !== null && salt[i] > salt[i - 1]) up += salt[i] - salt[i - 1];
+    if (pts[i].alt !== null && pts[i - 1].alt !== null && pts[i].alt > pts[i - 1].alt) upRaw += pts[i].alt - pts[i - 1].alt; } chunks.climbM = up; chunks.climbRawM = upRaw; }
   chunks.pausedS = pausedS; chunks.pauses = pauses; chunks.movingS = moving; chunks.segs = segs; chunks.stops = stops;
   return chunks;
 }
@@ -126,14 +179,38 @@ export function chunksFromRecords(records) {
 // no heart factor. A session counts as intervals when it has 3+ real rests (30 s or more) AND the running
 // between rests is clearly faster than the athlete's normal pace. Stoplights on an easy city run fail the
 // second test; a title like "6x800" or "intervals" with 3+ rests also counts.
-const INTERVAL_NAME = /(d+ ?x ?(d+|mile|min|k)|intervals?|repeats|reps|fartlek|ladder)/i;
+const INTERVAL_NAME = /\b(\d+ ?x ?(\d+|mile|min|k)|intervals?|repeats|reps|fartlek|ladder|igloi\w*)\b/i;
+// Continuous speed work (sprint, shuffle, sprint: Igloi, fartlek) has no stops, so it's found from the speed
+// profile instead: 6+ bursts held 8 s or more, together 8%+ of moving time. Requiring several sustained
+// bursts keeps a one-off GPS spike from counting.
+// Walk-runs: 25%+ of moving time slower than 15:00/mi (on hilly or trail runs: hill-adjusted pace slower than
+// 15:00/mi, so hiking steep climbs doesn't count). They're not scored as runs and don't count toward fitness.
 export function markIntervals(runs) {
   const typical = median(runs.filter(r => r.moving_s >= 600 && r.distance_m >= 1609).map(r => r.distance_m / r.moving_s));
   for (const r of runs) {
-    const c = r.chunks, segs = (c?.segs || []).filter(x => x.d >= 150);
-    if (!c || c.pauses < 3 || segs.length < 3) { r.interval = false; continue; }
-    const segSpeed = segs.reduce((t, x) => t + x.d, 0) / segs.reduce((t, x) => t + x.t, 0);
-    r.interval = segSpeed >= 1.15 * typical || INTERVAL_NAME.test(r.name);
+    const c = r.chunks;
+    const slowShare = c?.movingS ? c.slowS / c.movingS : (r.moving_s > 0 && r.distance_m / r.moving_s < WALK_MPS ? 1 : 0);
+    const hillyOrTrail = (r.gain_m || 0) / Math.max(r.distance_m / 1609.344, 0.1) >= 45 || (r.dirt_m || 0) >= 0.5 * r.distance_m;
+    const adjusted = r.gap_mps || (c && c.length ? median(c.map(x => x.gap)) : null);
+    r.walkRun = hillyOrTrail && adjusted ? adjusted < WALK_MPS : slowShare >= 0.25;
+    r.interval = false; r.surge = false;
+    if (!c) continue;
+    const segs = (c.segs || []).filter(x => x.d >= 150);
+    if (c.pauses >= 3 && segs.length >= 3) {
+      const segSpeed = segs.reduce((t, x) => t + x.d, 0) / segs.reduce((t, x) => t + x.t, 0);
+      r.interval = segSpeed >= 1.15 * typical || INTERVAL_NAME.test(r.name);
+    }
+    const b = c.bursts || [], bt = b.reduce((t, x) => t + x.s, 0);
+    const fastBursts = b.length ? median(b.map(x => x.v)) >= 1.2 * typical : false;     // hike/jog alternation on a steep trail isn't speed work
+    // structured speed work repeats on a rhythm (Igloi: a burst about every 60 s); sprints thrown into a run
+    // now and then don't. Rhythm: 70%+ of the gaps between burst starts are within 25% of the typical gap,
+    // which allows for longer breaks between sets (Igloi: 27 of 29; a trail run with random sprints: 3 of 12).
+    const gaps = b.slice(1).map((x, i) => x.t - b[i].t), gmed = gaps.length ? median(gaps) : 0;
+    const rhythmic = gaps.length >= 5 && gaps.filter(g => Math.abs(g - gmed) <= 0.25 * gmed).length >= 0.7 * gaps.length;
+    if (!r.interval && fastBursts && rhythmic && b.length >= 6 && bt >= 0.08 * c.movingS) {
+      r.interval = true; r.surge = true; r.burstSpeed = median(b.map(x => x.v)); r.bursts = b.length;
+      r.burstM = Math.max(100, r.burstSpeed * median(b.map(x => x.s)));      // typical burst length in meters (100 m floor: the curve isn't trusted shorter)
+    }
   }
   return typical;
 }
@@ -197,12 +274,13 @@ export function runEstimate(r, hrMax, k) {
   return e;
 }
 function runEstimateRaw(r, hrMax, k) {
-  if (isIntervalSession(r)) return null;
+  if (isIntervalSession(r) || r.walkRun) return null;
   const ch = (r.chunks || []).filter(c => usableChunk(c, hrMax));
   if (ch.length >= 2) {                                  // one 1 km chunk is too little to trust
     const est = median(ch.map(c => corrected(c, hrMax, k)));
-    return { fitness: Math.exp(est), weight: Math.min(1, ch.length / 5) * (r.indoor ? 0.5 : 1), from: "stream",
-      speed: median(ch.map(c => c.gap)), hr: median(ch.map(c => c.hr)), n: ch.length };
+    return { fitness: Math.exp(est), weight: Math.min(1, ch.length / 5) * (r.indoor ? 0.2 : 1), from: "stream",   // watch pace indoors is unreliable
+      // run-level adjusted pace: total over every chunk (uphills and downhills together), not the middle chunk
+      speed: r.chunks.reduce((t, c) => t + c.gd, 0) / r.chunks.reduce((t, c) => t + c.t, 0), hr: median(ch.map(c => c.hr)), n: ch.length };
   }
   // no usable stream: fall back to whole-run averages from the CSV (less trustworthy)
   const mps = r.gap_mps || (r.moving_s ? r.distance_m / r.moving_s : 0);
@@ -232,7 +310,7 @@ export function fitnessOn(series, ts) {          // value at the end of the prev
 
 // ---------- personal speed-for-distance curve: upper envelope in log-log ----------
 export function distanceCurve(runs) {
-  const pts = runs.filter(scorable).map(r => ({ x: Math.log(r.distance_m), y: Math.log(runSpeed(r)) }));
+  const pts = runs.filter(r => scorable(r) && !r.interval).map(r => ({ x: Math.log(r.distance_m), y: Math.log(runSpeed(r)) }));
   pts.sort((a, b) => a.x - b.x);
   const bins = 12, xs = [], ys = [];
   for (let b = 0; b < bins; b++) {
@@ -250,7 +328,7 @@ export const runSpeed = r => isIntervalSession(r) ? r.distance_m / Math.max(r.el
 export const HOT_FEELS_C = 25;
 export const isHot = r => (r.weather?.feels_c ?? r.weather_c ?? -99) >= HOT_FEELS_C;
 // too short to judge: under a mile or under 10 minutes
-export const scorable = r => r.distance_m >= 1609 && r.moving_s >= 600;
+export const scorable = r => r.distance_m >= 1609 && r.moving_s >= 600 && !r.walkRun;
 
 // ---------- why did you stop? ----------
 // No published method found for this (moving-time algorithms only decide moving vs not moving).
@@ -259,7 +337,8 @@ export const scorable = r => r.distance_m >= 1609 && r.moving_s >= 600;
 //  - fatigue: right before stopping you were near your max heart rate (>= 88%) AND either slowing (last 2
 //    minutes >= 5% slower than the 10 before) or, after a stop of 30 s+, came back >= 8% slower (moving pace)
 //  - break (bathroom, water, chatting): 2 minutes or longer, without the fatigue signs
-//  - short stop (lights, crossings): everything else
+//  - short stop (lights, crossings, navigation): everything else. Navigation can't yet be told apart from
+//    lights by heart rate; the athlete says it is common. Idea: a turn-around or route change after the stop.
 // Hand-checked against the athlete's memory of specific runs before trusting it (see SPEC §10).
 export function classifyStops(r, h) {
   const stops = r.chunks?.stops || [], max = heart(h).max;
@@ -280,8 +359,8 @@ export function stopSummary(r, h, unit = 1609.344, units = "mi") {
   const by = k => st.filter(x => x.kind === k), min = xs => Math.round(xs.reduce((t, x) => t + x.s, 0) / 60);
   const where = x => `${(x.at / unit).toFixed(1)} ${units}`;
   const parts = [];
-  if (by("rep rest").length) parts.push(`${by("rep rest").length} rests between reps`);
-  if (by("short").length) parts.push(`${by("short").length} short stop${by("short").length > 1 ? "s" : ""} (lights, crossings)`);
+  if (by("rep rest").length) parts.push(`${by("rep rest").length} rest${by("rep rest").length > 1 ? "s" : ""} between reps`);
+  if (by("short").length) parts.push(`${by("short").length} short stop${by("short").length > 1 ? "s" : ""} (lights, crossings, checking the way)`);
   for (const x of by("break")) parts.push(`a ${Math.round(x.s / 60)}-minute break at ${where(x)}${x.hrLow && x.hrPre ? ` (heart rate fell from ${Math.round(x.hrPre)} to ${Math.round(x.hrLow)})` : ""}`);
   for (const x of by("fatigue")) parts.push(`a fatigue stop at ${where(x)}${x.hrPre ? ` (${Math.round(x.hrPre)} bpm and slowing)` : ""}${x.spPost && (x.spBase || x.spPre) && x.spPost < (x.spBase || x.spPre) ? `, ${Math.round((1 - x.spPost / (x.spBase || x.spPre)) * 100)}% slower after` : ""}`);
   return { total: st.length, minutes: min(st), fatigue: by("fatigue").length, text: `${st.length} stop${st.length > 1 ? "s" : ""}, ${min(st)} min total: ${parts.join("; ")}.`, stops: st };
@@ -322,21 +401,31 @@ export const WEIGHTS = { fitness: 0.5, speed: 0.25, size: 0.25 };
 export function scoreRuns(runs, curve, w = WEIGHTS) {
   const withEst = runs.filter(r => r.est);
   const zf = robustZ(withEst.map(r => Math.log(r.est.fitness)));
-  const resid = r => Math.log(runSpeed(r)) - Math.log(expectedSpeed(curve, r));
+  const resid = r => r.surge ? Math.log(r.burstSpeed) - Math.log(curve.expected(r.burstM)) : Math.log(runSpeed(r)) - Math.log(expectedSpeed(curve, r));
   const eligible = runs.filter(scorable);
-  const zs = robustZ(eligible.map(resid));
+  const zs = robustZ(eligible.filter(r => !r.surge).map(resid));
+  const surges = eligible.filter(r => r.surge), zsB = surges.length >= 5 ? robustZ(surges.map(r => Math.log(r.burstSpeed))) : null;
+  const medBurst = surges.length ? Math.exp(median(surges.map(r => Math.log(r.burstSpeed)))) : null;
   const pct = (xs, x) => { let k = 0; for (const v of xs) if (v <= x) k++; return Math.min(0.995, Math.max(0.005, k / (xs.length + 1))); };
   const dists = eligible.map(r => r.distance_m), times = eligible.map(r => r.moving_s);
   const raw = [];
   for (const r of eligible) {
-    const z = { speed: clampZ(zs(resid(r))), size: (normInv(pct(dists, r.distance_m)) + normInv(pct(times, r.moving_s))) / 2,
+    const z = { speed: r.surge ? (zsB ? clampZ(zsB(Math.log(r.burstSpeed))) : 0) : clampZ(zs(resid(r))), size: (normInv(pct(dists, r.distance_m)) + normInv(pct(times, r.moving_s))) / 2,
       fitness: r.est ? clampZ(zf(Math.log(r.est.fitness))) : null };
     const parts = z.fitness === null ? [[w.speed + w.fitness, z.speed], [w.size, z.size]] : [[w.fitness, z.fitness], [w.speed, z.speed], [w.size, z.size]];
-    r.z = z; r.vsBest = Math.exp(Math.log(runSpeed(r)) - Math.log(curve.expected(Math.max(r.distance_m, 1000)))); r.stopCredit = stopCredit(curve, r); r.sizePct = pct(dists, r.distance_m);
+    r.z = z; r.vsBest = r.surge ? r.burstSpeed / medBurst : Math.exp(Math.log(runSpeed(r)) - Math.log(curve.expected(Math.max(r.distance_m, 1000)))); r.stopCredit = stopCredit(curve, r); r.sizePct = pct(dists, r.distance_m);
     raw.push([r, parts.reduce((s, [k, v]) => s + k * v, 0)]);
   }
   const zc = robustZ(raw.map(x => x[1]));
-  for (const [r, v] of raw) r.score = Math.max(1, Math.min(100, Math.round(100 * normCdf(zc(v)))));
+  for (const [r, v] of raw) {
+    let sc = 100 * normCdf(zc(v));
+    // Less certain runs are pulled toward the middle: treadmill (watch pace indoors is unreliable) by half,
+    // and runs without heart rate by 20%, unless the pace matches your best for the distance (a PR keeps it).
+    if (r.indoor) { sc = 50 + 0.5 * (sc - 50); r.certainty = "treadmill"; }
+    else if (!r.file && !r.chunks && !r.is_race) { sc = 50 + 0.5 * (sc - 50); r.certainty = "manual"; }
+    else if (r.z.fitness === null && r.vsBest < 0.99) { sc = 50 + 0.8 * (sc - 50); r.certainty = "no heart rate"; }
+    r.score = Math.max(1, Math.min(100, Math.round(sc)));
+  }
   return runs;
 }
 
@@ -383,7 +472,10 @@ export function explainRun(r, raw, h, w = WEIGHTS, units = "mi") {
   const factors = [];
   if (r.z.fitness !== null && r.est) {
     const f = fitnessOn(raw.series, r.ts), ch = usableChunks(r, h);
-    let detail = `${Math.round(r.est.hr)} bpm at ${fmtPace(unit / r.est.speed)}/${units} points to a fitness of ${r.fitShown.toFixed(1)}, higher than ${sub(r.z.fitness)}% of your runs ever.`, delta = null;
+    const actual = r.moving_s ? r.distance_m / r.moving_s : r.est.speed;
+    // show the average heart rate the athlete sees in Strava/Garmin; the model itself uses steady stretches
+    const shownHr = r.avg_hr || r.est.hr;
+    let detail = `${Math.round(shownHr)} bpm average at ${fmtPace(unit / actual)}/${units} (${fmtPace(unit / r.est.speed)}/${units} adjusted for hills) points to a fitness of ${r.fitShown.toFixed(1)}, higher than ${sub(r.z.fitness)}% of your runs ever.`, delta = null;
     if (f && ch.length) {
       const expected = median(ch.map(c => predictHr(c.gap, c.mid, f.fitness, h, raw.k)));
       delta = Math.round(r.est.hr - expected);
@@ -400,8 +492,9 @@ export function explainRun(r, raw, h, w = WEIGHTS, units = "mi") {
   }
   const vs = r.vsBest;
   factors.push({ key: "speed", label: "Speed for the distance", share: r.z.fitness === null ? w.speed + w.fitness : w.speed, rating: sub(r.z.speed),
-    detail: vs >= 0.99 ? `At or above your best-ever pace for ${(r.distance_m / unit).toFixed(1)} ${units} (grade-adjusted).`
-      : `${Math.round((1 - vs) * 100)}% off your best pace for this distance (grade-adjusted).` +
+    detail: r.surge ? `Bursts averaged ${fmtPace(unit / r.burstSpeed)}/${units}, ${Math.abs(vs - 1) < 0.02 ? "about the same as" : `${Math.round(Math.abs(vs - 1) * 100)}% ${vs > 1 ? "faster" : "slower"} than`} your typical bursts in speed workouts.`
+      : vs >= 0.99 ? `As fast as your strongest runs at ${(r.distance_m / unit).toFixed(1)} ${units} (your top 10%, hill-adjusted).`
+      : `${Math.round((1 - vs) * 100)}% slower than your strongest runs at this distance (your top 10%, hill-adjusted).` +
       (r.stopCredit?.fraction >= 0.005 ? ` Your stops gave you some rest, so the pace counts ${(r.stopCredit.fraction * 100).toFixed(1)}% less.` : "") });
   factors.push({ key: "size", label: "Size", share: w.size, rating: sub(r.z.size),
     detail: `${(r.distance_m / unit).toFixed(1)} ${units} in ${Math.round(r.moving_s / 60)} min. Longer than ${ordinalPct(r.sizePct)} of your runs.` });
@@ -413,6 +506,12 @@ export function explainRun(r, raw, h, w = WEIGHTS, units = "mi") {
   if (dirt >= 0.2) notes.push(`${Math.round(dirt * 100)}% on trails: credited about ${Math.round(TERRAIN_COST * dirt * 100)}% for uneven ground, on top of the hill adjustment. Very technical trails may deserve more.`);
   if (r.gain_m && r.distance_m && r.gain_m / (r.distance_m / 1609.344) >= 100 * 0.3048 * 1)
     notes.push(`${Math.round(r.gain_m * 3.281)} ft of climbing, already adjusted for in pace (grade-adjusted).`);
+  if (r.certainty === "treadmill") notes.push("Treadmill: watch pace and distance indoors are often off, so this score is less certain and pulled toward the middle.");
+  if (r.certainty === "manual") notes.push("Entered by hand (no activity file), so this score is less certain and pulled toward the middle.");
+  if (r.certainty === "no heart rate") notes.push("No heart rate, so this score is less certain and pulled a little toward the middle.");
+  if (r.surge) notes.push(`Speed work: ${r.bursts} fast bursts at ${fmtPace(unit / r.burstSpeed)}/${units}, scored on the bursts.`);
+  if (r.prevGapDays >= 10) notes.push(`First run in ${Math.round(r.prevGapDays)} days. Heart rate and pace usually take a few runs to come back, so a lower score is expected.`);
+  if (r.longestSoFar) notes.push("Your longest run so far.");
   const stops = stopSummary(r, h, unit, units);
   if (stops) notes.push(stops.text[0].toUpperCase() + stops.text.slice(1));
   const ranked = factors.filter(f => f.rating !== null).sort((a, b) => (b.rating - 50) * b.share - (a.rating - 50) * a.share);
@@ -420,4 +519,20 @@ export function explainRun(r, raw, h, w = WEIGHTS, units = "mi") {
   const headline = r.score >= 80 ? `Carried by ${top.label.toLowerCase()}.` : r.score <= 30 ? `Held back by ${low.label.toLowerCase()}.`
     : top.rating >= 65 ? `Solid run. ${top.label} stood out.` : "A typical run for you.";
   return { score: r.score, headline, factors, notes, stops: stops ? stops.stops.map(x => ({ at: Math.round(x.at), s: Math.round(x.s), kind: x.kind })) : [] };
+}
+
+// ---------- anchor to the athlete's own app's adjusted pace ----------
+// When the export already has an adjusted pace for this run (Strava's GAP, learned from millions of runs'
+// heart rates), scale our per-chunk adjusted paces so the run's hill effect matches it. Compared as a hill
+// effect (adjusted / actual) so moving-time differences cancel. Clamped to +-25% so a bad value can't run wild.
+// Garmin-only users (no reference) keep the learned curve.
+export function anchorToReferenceGap(r) {
+  const c = r.chunks;
+  if (!r.gap_mps || !c?.length || !r.moving_s) return false;
+  const oursEffect = c.reduce((t, x) => t + x.gd, 0) / c.reduce((t, x) => t + x.d, 0);   // adjusted / actual, ours
+  const refEffect = r.gap_mps / (r.distance_m / r.moving_s);                             // adjusted / actual, Strava
+  const k = Math.max(0.8, Math.min(1.25, refEffect / oursEffect));
+  for (const x of c) { x.gd *= k; x.gap *= k; }
+  r.gapAnchored = k;
+  return true;
 }

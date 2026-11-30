@@ -48,7 +48,7 @@ export function importActivitiesCsv(text) {
       id: r[col.id], ts, name, type, rawType: r[col.type],
       distance_m: num(r, col.dist) ?? 0, moving_s: num(r, col.moving) ?? 0, elapsed_s: num(r, col.elapsed) ?? 0,
       gain_m: num(r, col.gain), avg_hr: num(r, col.avgHr), max_hr: num(r, col.maxHr), cadence: num(r, col.cad),
-      gap_mps: num(r, col.gap),                          // Strava's grade-adjusted speed, m/s (when it computed one)
+      gap_mps: num(r, col.gap), gad_m: num(r, col.gad),   // Strava's grade-adjusted pace and grade-adjusted distance                          // Strava's grade-adjusted speed, m/s (when it computed one)
       weather_c: num(r, col.temp), humidity: num(r, col.humidity), dirt_m: num(r, col.dirt) ?? 0,
       gear: r[col.gear] || null, file: r[col.file] || null, tags,
       is_race: type === "run" && (tags.includes("race") || (RACE_RE.test(name) && !NOT_RACE_RE.test(name))),

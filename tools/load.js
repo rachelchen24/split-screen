@@ -17,7 +17,7 @@ function attachFit(r, fit) {
   r.tz_offset_s = fit.tzOffset ?? r.tz_offset_s;
   r.indoor = fit.session?.subSport === 1 || !fit.records.some(p => p.lat !== null);
   r.chunks = chunksFromRecords(fit.records);
-  anchorToReferenceGap(r);                                                        // Strava runs with an adjusted pace
+  if (!process.env.NO_ANCHOR) anchorToReferenceGap(r);                                                        // Strava runs with an adjusted pace
   const temps = fit.records.map(p => p.temp).filter(t => t !== null).sort((a, b) => a - b);
   r.watch_temp_c = temps.length > 30 ? temps[temps.length >> 1] : null;     // wrist sensor: reads warm
   const p0 = fit.records.find(p => p.lat !== null);

@@ -62,12 +62,18 @@ const BURST_X = 1.3;                 // a burst: >= 1.3x the run's median moving
 // more uphill cost made the match worse. Real runners brake on descents. Result: within a few s/mi of Strava
 // from flat to 150 ft/mi of climbing; the steepest runs (>150 ft/mi) still get less credit (65 vs 105 s/mi).
 // These are the prior; per-athlete values come from the efficiency profile.
-export const GAP_OPTS = { smoothM: 50, gradeM: 200, downFloor: null, up: 1, down: 0.2, downFrom: -0.02 };
+export const GAP_OPTS = { smoothM: 50, gradeM: 200, downFloor: null, up: 1, down: 0.2, downFrom: -0.02, downModel: null };  // downModel "strava2017": published landmark shape (option; over-credits flat runs with watch altitude)
 // Reduced downhill credit applies only past a gentle grade (downFrom, e.g. -2%): braking happens on real
 // descents, and GPS jitter on flat ground (symmetric fake ups and downs) must not net out as climbing.
 const slopeCost = (g, o) => {
   const x = o.downFloor !== null && g < o.downFloor ? o.downFloor : g, m = minetti(x);
   if (x >= 0) return 3.6 + (o.up ?? 1) * (m - 3.6);
+  if (o.downModel === "strava2017") {
+    // Strava's published 2017 heart-rate model (Robb 2017): factor 1.0 on the flat, lowest ~0.88 near -9%, back to
+    // 1.0 by -18%. Piecewise-linear through those landmarks; steeper than -18% costs more than flat.
+    const f = x >= -0.09 ? 1 - 0.12 * (x / -0.09) : 0.88 + 0.12 * ((x + 0.09) / -0.09);
+    return 3.6 * f;
+  }
   const from = o.downFrom ?? 0;
   if (x >= from) return m;
   const m0 = minetti(from); return m0 + (o.down ?? 1) * (m - m0);

@@ -1,0 +1,440 @@
+# Split Screen — spec
+
+A free year-in-review for athletes, built from the data export Strava already lets you download. Upload your archive, and everything is computed in your browser. Unlike a fixed calendar-year recap, you can drag a timeline to look at any stretch of time, like one marathon build.
+
+Made by Rachel Chen. Not affiliated with Strava.
+
+> Status: draft, 2026-11-29. Lives in `Projects/split-screen/`. `prototype/` holds the old Garmin "All-time unwrapped" page this builds on.
+
+---
+
+## 1. Why
+
+- Strava put its year in review behind the paywall. People still want it.
+- Strava lets anyone download their whole account as a zip. That means no Strava API, no OAuth, and no server ever touching anyone's activities.
+- A recap you can scope to any date range doubles as a training-analysis tool: "show me June–November 2025, my marathon block."
+
+## 2. Who it's for
+
+Two audiences, two layers (decided 2026-11-29):
+- **Victory Lap is for everyone:** hobby joggers and multisport people on Strava who want their year in review back without paying. Fun, simple, shareable.
+- **Split Screen as a whole is for performance:** coaches and athletes training for a race, who want to analyze a block, see their threshold and training paces, and track fitness run by run. Deep Dive and the Performance Lab (§6.10) are built for them, and the Run Score (§10) is the headline feature.
+- Later: Garmin exports too. The current Garmin site already works on normalized activity records, so a Garmin importer is close to free.
+
+## 3. User flow
+
+1. **Landing.** One line on what it is, a sample recap they can scroll through, the privacy promise (§9), and "Made by Rachel Chen".
+2. **Enter your name.** First and last name (required). This is the only thing that goes to the server (§8).
+3. **Get your data.** Step-by-step instructions with screenshots (§4). Set expectations up front: Strava emails the archive, and it can take a while to arrive. Offer "I already have my zip" to skip ahead.
+4. **Upload.** Drag in the `.zip`, or the unzipped folder. Nothing gets uploaded anywhere: the copy reads "stays on your computer".
+5. **Processing + reveal.** Animated loading screen. Results unlock card by card as each stage finishes (§7).
+6. **Recap.** **Victory Lap** story cards first, for the most recent calendar year in the data. A "Deep Dive" button opens the dashboard, which has the timeline scrubber.
+7. **Share.** Export any card as an image, sized for Instagram stories, with "made with Split Screen" on it. Share images contain stats and charts only, never maps or route drawings.
+
+## 4. Upload instructions (copy draft, check against the live Strava site before launch)
+
+1. On a computer, go to strava.com and log in.
+2. Click your profile picture (top right) → **Settings**.
+3. Open **My Account** in the left menu.
+4. Under **Download or Delete Your Account**, click **Get Started**.
+5. Under **Download Request**, click **Request Your Archive**.
+6. Strava emails you a download link. This can take a few hours.
+7. Download the zip from the email. No need to unzip it: drop the whole `.zip` here.
+
+Each step needs a screenshot. Strava changes its menus, so put a "last checked" date on the page.
+
+**What's in the archive:** `activities.csv` (one row per activity: type, date, distance, moving/elapsed time, elevation, average HR, and so on), plus an `activities/` folder of per-activity files (`.fit.gz`, `.gpx`, `.tcx`, some gzipped). The CSV is enough for most of the stats. The files add GPS tracks, HR and elevation streams, and splits. Before building the parser, check the column names and units against a real export (yours).
+
+## 5. The timeline (the main feature)
+
+- **Where it lives (decided 2026-11-29):** the scrubber is in **Deep Dive** only. **Victory Lap** (the year in review) is always one **calendar year**: the latest year by default, with a year picker for earlier ones. No custom ranges in Victory Lap.
+- A **dual-handle scrubber** over a weekly-volume sparkline, sticky at the top of Deep Dive. Drag either handle, or drag the selected window to slide it.
+- **Presets:** Last 365 days (default) · each calendar year in the data · All time · Last 90 days · Custom (date pickers).
+- Every card recomputes for the selected range. All of it is in-memory math over normalized records, so it should feel instant.
+- **Compare to previous period:** each headline number shows a delta against the same-length window just before it. For a calendar year that's year over year; for a 16-week block it's the 16 weeks before. This replaces a hard-coded YoY.
+- **Deep Dive's "Last 365 days" preset counts back from the latest activity in the upload, not from today.** Otherwise someone who stopped running months ago sees a mostly empty year. The prototype already works this way.
+- If there's no earlier data for the previous period (for example "All time", or a range that starts at the first activity), hide the deltas instead of comparing against zeros.
+- **Time zones (decided):** day, week and time-of-day stats use the activity's local time. If Strava's `activities.csv` dates turn out to be UTC, convert using the start GPS point's time zone, and use the browser's zone for activities without GPS.
+- The range is kept in the URL hash (`#from=2025-06-01&to=2025-11-30`) so a refresh keeps it. It holds dates only, never data.
+
+## 6. Recap cards
+
+The recap has two modes:
+- **Victory Lap:** the calendar-year story cards below, the fun shareable version, about 10–15 cards.
+- **Deep Dive:** a dashboard of every metric for coaches, serious athletes and data nerds (§6.9), with the timeline scrubber (§5).
+
+**Top-3 rule:** every "most / biggest / fastest / longest" card shows the winner large, with the 2nd and 3rd smaller underneath ("runner-up", "third"). Tap any of the three to see that activity. If there's a tie, both get the same rank.
+
+Keep from the current Garmin page, scoped to the selected range:
+
+### 6.1 Total time, made fun
+- Big number: **918 hours**.
+- Per-day and per-week averages: "That's **1 h 15 min a day**, or **8 h 47 min a week**." Compute these over the days in the range, not just the days you trained.
+- **Equivalents** that rotate (tap for another), chosen so the number is between 2 and 999:
+  - "You could have watched *Pitch Perfect* **492 times**" (112 min).
+  - Every episode of a long sitcom, the extended Lord of the Rings trilogy, a NYC→Tokyo flight, a well-known concert film, and so on.
+  - Keep a curated list with runtimes in a JSON file, and check each runtime before shipping.
+- Same idea for distance (marathons, the length of a country, laps of a track) and climbing (Everest, Eiffel Towers, Empire State Buildings).
+
+### 6.2 Where the time went (pie chart, now two ways)
+- Toggle, or two donuts side by side: **% of time** vs **% of activities**.
+- Center label: "918 hours · 1,204 activities".
+- The interesting part is the gap: "Running was 61% of your time but only 45% of your activities, so your runs were your long sessions." Generate one line like that from the biggest difference.
+
+### 6.3 Biggest weeks
+- Highest-mileage week and highest-hours week in the range, each with its Mon–Sun stacked bar by activity type (already built).
+
+### 6.4 Fastest runs
+- Quickest average pace, continuous efforts only (the existing interval-session filter stays).
+
+### 6.5 Easiest heart rate
+- Lowest-HR runs / easy-run HR card (already built).
+
+### 6.6 Distance on a map, drawn as a line
+- An animated line that draws your total distance across the map, starting from your home city. Home is inferred from where most activities start, snapped to city level. "Your 2,140 miles would take you from Seattle to Chicago."
+- The line traces a real path between cities: a great-circle arc (already built), or a road route between cities as a stretch goal. It animates with `stroke-dashoffset`.
+- If there's no GPS (all treadmill), fall back to a default city the user can change.
+
+### 6.7 Your regular routes (changed)
+- Route matching from GPS tracks stays.
+- **New Victory Lap card: "Your most-run route."** The route you ran most in the range: its shape drawn on a mini map, run count, total miles on it, and when you first and last ran it. The 2nd and 3rd most-run routes go underneath (top-3 rule). The route picker is sorted by run count too.
+- **Replace the half-vs-half median comparison.** Halves blur together: with 32 runs, runs 16 and 17 can be days apart and land in opposite groups.
+- New comparison: **first N vs last N**, with N = 3 if the route has 6–9 runs and N = 5 if it has 10 or more. Fewer than 6 runs: no comparison, just the list.
+- **Require a gap:** the last run of the "first" group and the first run of the "last" group must be at least 4 weeks apart. If they aren't, shrink N, or skip the comparison.
+- Show each group's date span ("Mar–Apr 2025 vs Sep–Oct 2026") so it's clear what's being compared.
+- Under the tiles, a **fitness trend**: pace and HR for every run on the route over time, with a robust trend line (Theil–Sen, so one bad day doesn't swing it). For HR, also show pace per heartbeat (speed ÷ HR), which captures "same pace, lower HR" in one number.
+
+### 6.8 New: Run Score (§10)
+- "Your most impressive run of this period" with its score and what drove it.
+- Score distribution over the range, plus your top 5.
+- **Score over time:** every run's score as a dot, with a robust trend line. Scores compare each run against your *whole* history (§10), so this chart is the progress story: the trend rises as you get fitter.
+- **Fitness Score card:** the continuous fitness line (§10, step 3), with this period's change ("+2.4 since January").
+
+### 6.9 Deep Dive: everything you've ever wanted to know about your running
+Strava stops at weekly mileage and a 4-week average. Deep Dive goes further.
+
+**Easy-run check (new):**
+- Estimate each athlete's easy range from their own runs: the pace and heart rate band their typical easy runs fall in, using Strava's own HR zones when the export has them (§6.9 zones).
+- Report how many easy runs landed in that range, and how many were **too fast** (HR or pace above the band) or **too slow** (well under it). For example: "71% of your easy runs were actually easy. 22% were too fast."
+- Show a dot plot of easy runs (pace on one axis, HR on the other) with the easy band shaded, plus the trend in that percentage over time.
+
+**How every metric is shown:**
+- The value for the selected range.
+- **vs the previous period:** the same-length window right before it, so a 3-month selection compares the last 3 months with the 3 months before that. It's shown as a delta with an up or down arrow, colored by whether that direction is good. Longer long runs are good; a bigger gap between runs is neutral.
+- A small line of the metric over time (rolling 4-week value), so you can see the trend and not just the two numbers.
+- Tap a metric for a full-size chart. Wherever the metric points to specific activities, it lists the top 3.
+- **Split the range:** an option to cut the selected range into two halves, or into calendar months, to watch a build progress inside one block.
+
+**Frequency and rhythm**
+- Runs per week (mean and median), active days per week, rest days per week
+- Average and longest time between runs; distribution of gaps (same day / 1 day / 2 days / 3+)
+- Double days (2+ runs in a day): count, and % of weeks that have one
+- % of weeks with ≥ 3, ≥ 5, ≥ 7 runs
+- Day-of-week heatmap (which days you run, and how far) and time-of-day profile
+
+**Run length**
+- Average and median run distance and duration, over time
+- Distribution of run lengths (histogram of short / medium / long), and how it shifted vs the previous period
+- **Long run:** the longest run of each week, its average, its trend, and its share of weekly volume (a long run that's over ~30–35% of the week is worth flagging)
+- Longest run of the range (top 3)
+
+**Volume and load**
+- Weekly distance and time: mean, peak (top 3 weeks), trend
+- Week-over-week ramp %, with weeks that jump more than ~10–15% highlighted
+- Acute:chronic load (7-day vs 28-day volume). Present it as context, not an injury predictor; the research on it is mixed.
+- Total climbing, and climbing per mile
+
+**Intensity**
+- Hard efforts per week, and **time between hard efforts** (mean, shortest, and trend)
+- Easy / moderate / hard split by time ("are you actually doing 80/20?")
+- Time in HR zones, using **Strava's zones**. If the export includes the athlete's zone settings, use those. If not, use Strava's default max-HR-based zones, with max HR taken from the athlete's own runs. Users can edit them.
+- Easy-run pace and easy-run HR over time
+- **Aerobic efficiency:** speed per heartbeat on easy runs. If it's going up, the same effort is getting faster.
+- Cardiac drift on long runs (HR in the second half vs the first, at similar pace), from the activity files
+
+**Speed**
+- **Best efforts inside any run:** fastest 400 m, 1 mi, 5K, 10K, half and full, found from GPS/time streams (top 3 for each)
+- Predicted race times from the personal distance curve (§10), and how they changed vs the previous period
+- Fastest runs by average pace (already built)
+
+**Consistency**
+- Longest streak of active days and of active weeks (top 3)
+- Consistency score: % of weeks within ±25% of your median week
+- Longest break (already built), and how long it took to get back to your previous volume afterward
+
+**Terrain and conditions**
+- Treadmill vs outdoor (already built), road vs trail when the activity type says
+- Hilliest runs (climbing per mile, top 3)
+
+#### What counts as a hard effort
+This needs one documented definition that's used everywhere: hard-effort counts, time between hard efforts, and the intensity split. A run is **hard** if any of these is true, checked in this order:
+1. Marked as a race or workout in Strava (workout type in the export).
+2. **Interval structure** detected in the activity file: repeated fast/slow segments (the existing interval filter already spots paused-timer reps).
+3. **Heart rate:** ≥ 15 min in zone 4+, or average HR ≥ ~85% of max HR for the whole run. The Strava export has no resting HR, so zones are % of max HR, with max HR estimated as a high percentile (about the 99th) of per-run max HR, ignoring spikes. Heart-rate-reserve zones are offered only if the user types in a resting HR.
+4. **Pace:** grade-adjusted pace at or faster than the athlete's *current* threshold pace (about 1-hour race pace) for ≥ 15 min. Unlike the Run Score, this threshold comes from a rolling estimate over the previous 12 weeks, so a tempo still counts as hard after time off or an injury, when you're slower than your all-time best.
+
+- The settings show the thresholds and let people change them ("I count tempos as hard").
+- Each hard run shows *why* it counted ("hard: 22 min in zone 4+").
+- Runs with no HR and no GPS (treadmill without a strap) can only be classified by rule 1, so say so instead of guessing.
+- Validate the rules on your own data: hand-label ~50 of your runs as easy/hard and check how well the rules agree with you.
+
+### 6.10 Performance Lab (the nerdiest layer)
+For coaches and athletes training for performance. Every number shows how it was estimated and how confident it is. Anything that's a rough estimate says so on the card.
+
+**Lactate threshold (estimated)**
+- No watch can measure blood lactate, so Split Screen shows no lactate *values* (mmol/L). It estimates the **threshold**: the pace and heart rate you could hold for about an hour.
+- **Threshold pace** from the personal distance curve (§10): the predicted pace for a ~60-minute effort, cross-checked against recent races.
+- **Threshold heart rate (LTHR)** from your own hard efforts: average HR over the last 20 minutes of steady, near-maximal efforts of 30–60 minutes (races and tempos found automatically). If there are none in the range, fall back to a % of max HR and label it "rough estimate".
+- Show how threshold pace and LTHR changed over the selected range.
+- Experimental, v2: find the point where HR stops rising in step with pace across your runs (an HR–pace breakpoint). Label it experimental and validate it against the race-based estimate before showing it to anyone.
+
+**Training paces (Daniels-style)**
+- Compute a fitness level from a recent race or best effort using the published Daniels–Gilbert (1979) oxygen-cost and time-to-exhaustion equations. Derive **Easy, Marathon, Threshold, Interval and Repetition** paces from it.
+- Also compute the same paces from the Fitness Score (§10) and show both, so athletes can see whether their races and their everyday runs agree.
+- Compute the paces with the formulas; don't copy Daniels' published tables. "VDOT" may be a trademark, so call it something like "Daniels-style training paces", and check the name before launch.
+- Tie-ins: the easy-run check (§6.9) uses this Easy pace band, and the hard-effort rules use the Threshold pace.
+
+**Training load: fitness, fatigue, form**
+- A load number per run from heart rate and duration (Banister TRIMP), or from pace relative to threshold when there's no HR.
+- Long-term load (about a 42-day average), short-term load (about 7 days), and their difference ("form") over time. This is the chart coaches use to plan tapers.
+- Mark races on it so athletes can see what their form was going into each race.
+
+**Aerobic decoupling (Pa:HR)**
+- On steady runs over ~60 minutes: how much the pace-to-HR ratio drifts from the first half to the second. Under about 5% is the usual sign of a solid aerobic base.
+- Trend over time on long runs.
+
+**Race predictor**
+- Predicted 5K, 10K, half and marathon from the Fitness Score and from the distance curve, with a range, plus how each prediction changed over the block.
+
+### Other new card ideas (backlog, pick later)
+- Streaks (longest run of consecutive active days or weeks).
+- Time-of-day personality: early bird / lunch runner / night owl.
+- Most-used gear, if the export includes it.
+- Longest single activity, biggest climb.
+
+## 7. Processing and reveal
+
+The slow part is decompressing and parsing hundreds or thousands of activity files, not the math. Split it into stages that unlock cards as they finish:
+
+| Stage | Input | Unlocks | Expected time |
+|---|---|---|---|
+| 1. Read zip index + `activities.csv` | CSV | Totals, averages, equivalents, pie charts, biggest weeks, fastest runs, timeline | < 2 s |
+| 2. Parse activity files (in a Web Worker) | `.fit.gz` / `.gpx` / `.tcx` | Map line, home city, routes, HR/elevation details | seconds to ~1 min |
+| 3. Route matching | GPS tracks | Regular routes + trends | a few s |
+| 4. Run Score model fit | per-run features | Run Score cards | < 2 s |
+
+- Loading animation: a runner icon going around a track, where each lap is one finished stage, with live counts ("Reading 1,204 activities… 640 / 1,204").
+- Cards reveal one at a time with a "Next" tap, like Wrapped stories. If the user gets ahead of the parser, the card says "still warming up…" and fills in when it's ready.
+- Everything runs in a Web Worker so the page never freezes. Archives can be several GB, so stream the zip entries (`fflate`) instead of loading the whole thing into memory.
+- Cache the parsed records in IndexedDB, in the user's own browser, so a refresh doesn't re-parse. A "Forget my data" button clears it.
+
+## 8. Names + admin dashboard
+
+- **What's collected:** first name, last name, a timestamp, and (optionally) which presets they used. No activity data, no email, no location.
+- **Backend:** one small endpoint and one table. Suggested: Cloudflare Pages (static site) + a Worker (`POST /api/visit`) + D1 (SQLite). Free tier, no servers to run.
+- **Admin dashboard** (`/admin`, behind Cloudflare Access so only Rachel can log in): total users, new users per day/week, a searchable name list, and repeat visits.
+- Rate-limit the endpoint and cap name length so nobody can spam the table.
+
+## 9. Privacy and credit
+
+Disclaimer copy. It has to be accurate, so it says the name is saved:
+
+> **Your activity data never leaves your device.** Your runs, routes and heart rate are read and processed entirely in your browser, and none of it is sent to Rachel or anyone else. The only thing saved is the name you type in, so Rachel can see how many people use Split Screen. Close the tab and your data is gone (or click "Forget my data").
+
+Also:
+- **Share images must not give away where someone lives.** Route shapes and map cards are drawn with the first and last 300 m cut off (as the prototype already does), and a share image of a map never shows street-level zoom.
+- Self-host the fonts (Anton, Silkscreen, body font) instead of loading them from Google Fonts, so the only outside requests are map tiles.
+- Map tiles come from a tile provider, which sees which map area is being viewed (like any map on the web). Say so in the privacy page.
+- "Not affiliated with, endorsed by, or connected to Strava." Use the name Strava only to describe the import ("works with your Strava export"). No Strava orange, logos or fonts.
+- **Credit:** "Made by Rachel Chen" in the header and footer, on every shared image, and on an About page linking to Rachel's site/LinkedIn/GitHub.
+
+## 10. Run Score and Fitness Score (the rigorous part)
+
+One model, two numbers:
+
+- **Run Score, 1–100:** every run you've ever done on one scale. Early runs land low (around 20). As you get fitter, typical runs climb to 50–70, and PRs, great long runs and days where your heart rate was much lower than usual reach 90+. Two runs on the same route score differently if their pace and heart rate differ.
+- **Fitness Score:** a continuous fitness trend that measures roughly what VO₂max measures, updated after every run and shown to one decimal (52.3, 52.4…). Garmin's VO₂max moves in whole-number steps and Strava doesn't show one, so this is the zoomed-in version. Call it a "fitness estimate", never "VO₂max", because it isn't a lab test.
+
+**What "good" and "bad" mean (decided 2026-11-29):**
+- A **good run** is fast for its distance, big (long, or lots of climbing), or one where your heart rate was much lower than usual for the pace.
+- A **bad run** is one where something was off: heart rate much higher than usual at your normal pace, or pace much slower than usual at your normal heart rate. Poor sleep, under-fueling, heat or getting sick all show up this way.
+
+### Step 1: clean each run
+- **Grade-adjusted pace (GAP)** from the elevation stream, using the Minetti et al. (2002) cost-of-running-on-slopes curve.
+- **Smooth elevation first.** GPS and barometer elevation jitters, so use a rolling median over about 30 m of distance, and cap grades at about ±30%.
+- Split the run into ~1 km chunks. Drop the first ~5 minutes (heart rate lags behind pace at the start) and any paused time.
+- Treadmill runs have no GAP, and watch pace indoors is unreliable without a foot pod, so they count with less weight.
+
+### Step 2: a fitness estimate for each run
+For each steady chunk:
+1. **Oxygen cost of the pace:** the ACSM running equation, VO₂ ≈ 3.5 + 0.2 × speed (ml/kg/min, speed in m/min, using GAP so hills are already flattened).
+2. **How hard your body was working:** convert heart rate to a fraction of max using Swain et al. (1994): %HRmax ≈ 0.64 × %VO₂max + 37. Max HR comes from your own runs (a high percentile of per-run max HR, ignoring spikes), or from what the user enters.
+3. **Chunk estimate** = oxygen cost ÷ fraction of max.
+
+The run's estimate is the median over its steady chunks. Chunks below about 65% of max HR are skipped, because the heart-rate relation is weak at very easy effort. This captures exactly the good/bad-day idea: the same pace at a lower heart rate gives a higher estimate.
+
+**Long-run correction:** heart rate drifts up during long runs even at steady effort, which would make every long run look like a bad day. Fit how the estimate changes with run duration across your own runs and remove that slope.
+
+### Step 3: Fitness Score over time
+Single-run estimates are noisy (heat, fatigue, a hilly day), so smooth them over time:
+- **v1:** an exponentially weighted average (about a 6-week half-life).
+- **v1.1:** a Kalman filter. Fitness is treated as a slowly moving hidden value, and each run is a noisy measurement of it. Short runs, treadmill runs and runs without GPS count as noisier. Uncertainty grows during breaks, so the score can fall when you detrain.
+- Show the line with a shaded confidence band, and mark races and long breaks on it.
+
+### Step 4: Run Score
+Each part is a z-score against **every run in your upload** (whole history, decided 2026-11-29):
+- **z_fitness:** this run's estimate from step 2. This is the main driver.
+- **z_speed:** grade-adjusted pace vs your personal distance curve (`T = a·D^b`, Riegel-style), fit on the *upper envelope* of your runs (quantile regression on log-time vs log-distance, or the fastest few runs per distance bin), not the average. This is what lifts races and PR runs, and it stands in for z_fitness when a run has no heart rate.
+- **z_size:** distance, duration and climbing as percentiles of your runs.
+
+`score = clamp(round(100 · Φ(w₁·z_fitness + w₂·z_speed + w₃·z_size)), 1, 100)`, where Φ is the normal CDF.
+
+- Runs without heart rate use z_speed and z_size only, and their card says "scored without heart rate".
+- Scores don't change when you move the timeline. They're always computed against the full upload. A later re-upload with more runs can shift them slightly, so the methods page says so.
+
+### Validation (the resume part)
+- **Against Garmin VO₂max:** Rachel has both a Garmin export (with VO₂max readings) and a Strava export of the same runs. Report how closely the Fitness Score tracks Garmin's VO₂max (correlation, typical offset, lag).
+- **Predict tomorrow's heart rate:** using fitness as of the day before, predict each run's average HR at its actual pace. Report the error in bpm on held-out runs. That makes "fitness" a testable claim.
+- **Race check:** races should score high (AUC of races vs other runs), and race times predicted from the Fitness Score should land close to actual results (MAE).
+- **Bad-day check:** hand-label a handful of known bad days (sick, no sleep) and great days, and check they land at the bottom and top.
+- **Ablations:** with and without GAP, the long-run correction, and Kalman vs the weighted average. Report what each one adds.
+- Tune the weights w₁–w₃ on these checks, not by eye.
+
+**Explanations on the card:**
+- "Score 88. You averaged 151 bpm at 8:05/mi, about 9 bpm lower than usual at that pace. One of your 20 best runs ever."
+- "Score 23. Your heart rate was 14 bpm higher than usual for this pace. Heat, short sleep or getting sick can do that."
+
+**Scope:** runs only. Rides, swims and the rest get no score; cycling speed depends on drafting, wind and the bike. v1 ships steps 1–4 with the weighted average. v1.1 adds the Kalman filter, the long-run correction and the validation write-up. All of it runs in the browser in milliseconds.
+
+### Prototype results (2026-11-30, first athlete: Rachel)
+Code: `src/fit.js`, `src/strava.js`, `src/score.js`, with `tools/analyze.js` (pipeline), `tools/ablate.js` + `tools/ablate2.js` (checks), and `tools/report.js` (report page). Inputs are the Strava export only: 1,229 runs and 1,176 activity files. The Garmin export is used only to check the results.
+
+**What the Strava export actually contains:** dates are UTC (each FIT file has the local offset); Strava's own grade-adjusted pace; weather (temperature, humidity) for a few activities. Race tags are almost never set (3 of 1,229 runs), and "Competition" and "Long Run" are empty, so races are found from titles ("Seattle Marathon: chip time 3:56:19"). There are no resting HR and no HR zone settings. Garmin's export stores VO₂max unrounded as `maxMet` (× 3.5), which is what made a fine-grained check possible.
+
+**What was tried and kept or dropped, judged on checks the model never trains on:**
+
+| Variant | Garmin VO₂max r | Held-out HR error | Race AUC | Kept? |
+|---|---|---|---|---|
+| Published equations only (ACSM + Swain %HRmax) | 0.89 | 6.3 bpm (beats a pace-only baseline at 6.9) | 0.68 | Yes, for heart-rate explanations |
+| + within-run drift and intensity correction | 0.92 | 10.6 bpm | 0.86 | No: tuned toward races, hurt held-out HR |
+| Heart-rate reserve, resting HR fit from runs | 0.90 | 6.2 bpm | 0.67 | No: resting HR ran to an unrealistic 80 bpm |
+| **+ cross-run intensity calibration** (fitness held fixed, fit on earlier runs only) | **0.92** | 7.8 bpm | **0.79** | **Yes, for Fitness Score and Run Score** |
+
+- Fitness Score vs Garmin VO₂max: r = 0.92 over 675 days, typically within ~0.8 points after a fixed offset (it reads about 5 points higher).
+- Fitness Score vs Garmin's race predictors (converted with Daniels–Gilbert): r = 0.87 (5K), 0.86 (half), 0.83 (marathon).
+- Median Run Score by year: 25 → 39 → 62 → 70 (2023–2026), the progress curve the score was meant to show.
+- **Interval sessions** (3+ rests of 30 s or more, with the running between rests ≥15% faster than normal pace, or a title like "6x800") get no heart factor, because heart rate lags on short reps. Their speed uses whole-session time. Stoplights on an easy city run don't trigger this.
+- Runs under 1 mile or 10 minutes aren't scored.
+- One 1 km chunk isn't enough for a heart estimate. A run needs 2+ steady chunks, otherwise it falls back to the run's averages.
+
+**Terrain (built).** Hills: every 50 m gets the Minetti grade cost (elevation smoothed, grades capped at ±30%, so 18% climbs count). Our grade-adjusted pace matched Strava's own on a 1,125 ft trail run. Rough ground: oxygen cost × (1 + 5% × share on dirt), from lab work on uneven terrain (Voloshina & Ferris 2015; verify). Strava's "Dirt Distance" gives the share. For Garmin, trail_running counts as all dirt. The same factor applies to the speed factor. In this athlete's data, trail runs looked ~6% "less fit" before the correction. Grass and cross-country count only when Strava marks them as dirt; very technical trails may deserve more. Open question: whether to let athletes tag a run as technical.
+
+**Stops and elapsed time (built; no published method found).** Moving-time algorithms (Strava, Garmin) only decide moving vs not moving. Split Screen also asks *why* you stopped and *where*:
+- **Stop credit (speed factor):** a stop is a partial rest. Fully rested, a run split at distance a is two shorter efforts, and the athlete's own distance curve says how much faster those can go. Credit = Σ (1 − e^(−s/60 s)) × [T(D) − T(a) − T(D − a)], capped at 15% of T(D). So a long stop at halfway counts most, and a 15 s light near the end barely counts. (60 s is a heart-rate recovery time constant; to validate.)
+- **Why you stopped**, from heart rate and pace around each stop: *short stop* (lights, crossings), *break* (≥2 min without fatigue signs: bathroom, water, chatting; the card shows heart rate falling, e.g. 158 → 116), *fatigue* (≥88% of max HR right before, AND fading ≥5% over the last 2 minutes or coming back ≥8% slower on moving pace), and *rest between reps* in interval sessions.
+- First athlete: 6,953 short stops, 429 breaks, 102 fatigue stops (64 runs), 173 rep rests. **Needs checking against the athlete's memory before trusting the fatigue label.**
+- Next: weight stop credit by kind (a fatigue stop arguably earns less credit), and use stop clusters (many stops in one 500 m stretch = one event).
+
+**Weather (built, for analysis).** Open-Meteo historical archive (ERA5): hourly temperature, humidity, dew point, feels-like and wind for each run's middle hour. Start points are snapped to a 0.25° grid (~25 km) before any request, with one request per grid cell. First athlete: 1,131 runs in 29 cells, saved to `data-private/weather/`.
+- Heat isn't modeled yet: only 5 usable runs were above 25°C, and adding heat didn't improve held-out runs. Hot runs (feels-like ≥ 25°C) are flagged on the card and count half in the Fitness Score. Learn the heat effect once many athletes' runs are pooled.
+- **In the product:** weather lookup is optional and disclosed ("sends rough areas and dates to Open-Meteo"), runs in the browser, and is cached by grid cell and day (e.g. a Cloudflare KV cache) so repeat areas are instant. Downloading the world's weather in advance isn't feasible (terabytes) and isn't needed.
+- **Licensing to check before launch:** Open-Meteo's free API is for non-commercial use; a commercial product needs their paid plan.
+
+**Garmin input (built).** `src/garmin.js` reads `summarizedActivities.json` (cm and ms units) and matches the FIT files inside `DI-Connect-Uploaded-Files/*.zip` by start time (`src/zip.js`, no dependencies). Run with `SOURCE=garmin node tools/analyze.js`. First athlete, Garmin only: 1,011 FIT files matched; Fitness Score vs Garmin VO₂max r = 0.91. Garmin titles are automatic, so races can't be found by name (only matters for validation). Upload instructions for Garmin users: Garmin account → Data Management → Export Your Data. Garmin emails a zip, which can take a few days; check the current wording before launch.
+
+**Known issues / next:**
+- **GPS glitches can inflate pace** (one 3 mi park run reads 6:58/mi at 168 bpm, faster than the race PR from the same month). Add a stride-length check: speed ÷ cadence above the athlete's 99th percentile means suspect distance, so drop the heart factor.
+- Weights (50/25/25) are not tuned; there are only ~20 labeled races. Revisit with more athletes.
+- Everything so far is one athlete. The intensity calibration default (−1.08) needs checking on other people's exports before launch.
+- Port the pipeline into a Web Worker for the browser (all of `src/` is already browser-safe: it uses Uint8Array and no Node APIs).
+
+**Explainability (built).** Every score shows its three factors like a sleep score: a rating out of 100, its share of the score, and one plain sentence each. "Heart vs pace" says where this run sits in your whole history *and* whether it was a good or off day against your recent runs ("172 bpm at 10:49/mi… an off day: 28 bpm higher than your recent runs predict for this pace. Heat, short sleep, under-fueling or getting sick can do that."). The worst-scoring run in the test set was titled "Hot day -> retreat to the trails".
+
+**Prior art, and what's new here.** Per-run "heart rate vs pace" scores already exist on watches: [Polar Running Index](https://support.polar.com/en/running-index) (a VO₂max-like number per run), [COROS Efficiency Score](https://coros.com/stories/coros-coaches/c/how-to-use-efficiency-score) (HR vs what's expected at that pace, based on the last 42 days), and Garmin's Performance Condition (during a run). The methods page should cite them. What Split Screen adds:
+- **One 1–100 score per run** that combines condition (HR vs pace), speed for the distance and size, on one scale across your whole history, like a sleep score but for runs.
+- **It works from any watch's data** via the Strava export, with no device lock-in.
+- **It's open and explainable**: every score says why, and the methods page shows the math.
+- **It's validated in public**: against Garmin VO₂max, races and held-out heart rate.
+
+**Getting it accurate (extra checks):**
+- **Repeatability:** runs on the same route at similar pace, a few days apart, should get similar fitness estimates. Report the spread. A big spread means the model is mostly measuring noise.
+- **Heat:** hot days raise heart rate and will look like bad days. FIT files sometimes include temperature, but wrist temperature is unreliable. v1 says "heat can lower this score" on the card. v2 could add weather by date and rough location, run in the browser.
+- **Max HR sensitivity:** check how much scores move if max HR is off by ±5 bpm, and show a "set your max HR" prompt when the estimate is shaky.
+- **Optical HR glitches:** wrist HR sometimes locks onto cadence, giving a sudden 170+ at easy pace. Detect HR that tracks cadence or jumps implausibly, and drop those chunks.
+
+**References to verify before the methods page:** Minetti et al. 2002 (slope cost), ACSM metabolic equations, Swain et al. 1994 (%HRmax vs %VO₂max), Riegel 1981 (distance–time power law), Daniels & Gilbert 1979 (oxygen cost and time to exhaustion), Banister TRIMP (training load), Friel (LTHR from a 30-minute effort).
+
+## 11. Look and feel
+
+**Palette (light mode only):**
+
+| Role | Color | Hex (starting point) |
+|---|---|---|
+| Track red (accent, CTAs) | rubber-track red, deeper and redder than Strava orange | `#C8372D` |
+| Dark green (headings, primary data) | infield green | `#1F5B3A` |
+| Light green (fills, highlights, text on dark green) | | `#CFE8C4` |
+| Background | warm off-white | `#FAF7F0` |
+| Ink (text) | | `#1C221E` |
+| Lane-line white (dividers on color) | | `#FFFFFF` |
+
+Check contrast for small text (red on off-white, light green on dark green) before shipping.
+
+**Chart colors (locked 2026-11-29).** Use them in this fixed order and never cycle them. A filter must not repaint a series.
+
+| Slot | Hex | Note |
+|---|---|---|
+| 1 | `#C8372D` | track red (usually Run) |
+| 2 | `#E0A100` | gold |
+| 3 | `#2E7D4F` | forest, a brighter version of the brand dark green so it reads as a bar |
+| 4 | `#94C456` | fresh green, a stronger version of the brand light green so it shows on off-white |
+| 5 | `#D9772B` | soft orange |
+| Other | `#BCC5B8` | fog green, the neutral for "Other" |
+
+- Slots 1–5 pass the colorblind checks for neighboring colors (dataviz `validate_palette.js`, light mode, surface `#FAF7F0`). Gold always sits between red and the greens, so they never touch.
+- Gold, both greens and fog are low-contrast on off-white, so charts always carry a legend and labels or a table view.
+- No blues, purples or cold grays in charts.
+
+**Logo.** Layout "corner": slanted, condensed red **SPLIT** in Anton with speed lines sits on the top-left corner of a wide dark green box (`#1F5B3A`). The box holds upright **SCREEN** in light green (`#CFE8C4`), all caps, in **Silkscreen** (pixel font). Set it larger than the first mock so SCREEN fills most of the box, with roughly even padding on all sides and the right side kept clear of SPLIT. Where SPLIT overlaps the box, it gets a thin off-white outline.
+
+**Logo opening animation** (about 1.5 s, shown on the landing page and when results load):
+1. The speed lines streak in and SPLIT slides in from the left.
+2. The box starts compressed, hidden under SPLIT, then springs open to the right with a slight overshoot.
+3. SCREEN types in one letter at a time, then a block cursor blinks a few times and disappears.
+With `prefers-reduced-motion`, show the finished logo with no motion.
+
+**Motif:** running-track lanes. Lane lines as section dividers, cards that slide in like runners down a lane, lap counters, a finish line on the last card.
+
+**Animations (Spotify Wrapped is the bar):**
+- Numbers count up when a card enters.
+- Donuts sweep in. Bars grow from the baseline.
+- The map line draws itself.
+- Tap or swipe between story cards. Keyboard arrows on desktop.
+- Respect `prefers-reduced-motion`: show the final state with no motion.
+
+**Mobile first.** Most people will share from their phone, but they'll upload from a laptop because the Strava export is a desktop flow. Both need to work well.
+
+## 12. Tech
+
+- **Frontend:** start from the current `site/` (vanilla JS, SVG charts, Leaflet). It already computes everything in the browser from normalized activity records. Add a build step (Vite) once it has a worker and modules.
+- **Parsing:** `fflate` (streaming unzip + gunzip), a FIT parser (e.g. `fit-file-parser`), `DOMParser` for GPX/TCX, `papaparse` for the CSV.
+- **One normalized record format** shared by the Strava and Garmin importers: `{ id, ts, type, distance_m, moving_s, elapsed_s, gain_m, avg_hr, max_hr, is_race, track? }`.
+- **Hosting:** Cloudflare Pages + Worker + D1 (§8).
+- **Testing:** use a real export (yours) plus a synthetic one with edge cases: no GPS, no HR, a single activity, 10 years of data, non-running sports only.
+
+## 13. Milestones
+
+0. **M0 — Now:** request your own Strava archive (it takes hours), then check the real `activities.csv` columns, units, date zone and whether workout type (race / workout) is in it. Until it arrives, build on the Garmin data already in `prototype/site/data.js`.
+1. **M1 — Importer:** zip → normalized records from `activities.csv`. Port the existing cards, add the timeline scrubber. Local only.
+2. **M2 — Files + map:** parse per-activity files in a worker, add the map line, routes with the new first-N/last-N comparison and the most-run route card.
+2½. **M2.5 — Deep Dive:** the metrics in §6.9 that only need `activities.csv` first (frequency, run length, volume), then the stream-based ones (best efforts, HR zones, drift, hard-effort detection).
+3. **M3 — Product shell:** landing, instructions with screenshots, name capture + admin dashboard, privacy copy, staged reveal + animations, share images. **Launch.**
+4. **M4 — Run Score v1**, then v1.1 with validation and a methods page.
+4½. **M4.5 — Performance Lab** (§6.10): threshold, training paces, training load, decoupling, race predictor. It depends on the Fitness Score and the distance curve from M4.
+5. **M5 — Garmin importer**, friend comparisons (for example, compare two people's shared cards).
+
+## 14. Open questions
+
+- Name: **Split Screen** (picked 2026-11-29). The year-end recap is **Victory Lap** (decided). Training analysis is "Deep Dive" for now (Film Room?). Still need a domain (e.g. splitscreen.run) and a trademark check.
+- ~~Name required?~~ **Required (decided 2026-11-29).** First and last name, trimmed, 1–50 characters each. Don't block obviously fake names; just count them.
+- Units: miles/km toggle, defaulting from the browser locale?
+- Friend comparison without storing data: compare two exported share images, or a small opt-in summary someone pastes in?

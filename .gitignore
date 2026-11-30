@@ -1,0 +1,11 @@
+# personal activity data: never commit
+prototype/site/data.js
+data-private/
+*.zip
+*.fit
+*.fit.gz
+*.gpx
+*.tcx
+garmin-export-*/
+strava-export-*/
+DI_CONNECT/

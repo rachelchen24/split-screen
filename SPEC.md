@@ -13,6 +13,7 @@ Made by Rachel Chen. Not affiliated with Strava.
 - Strava put its year in review behind the paywall. People still want it.
 - Strava lets anyone download their whole account as a zip. That means no Strava API, no OAuth, and no server ever touching anyone's activities.
 - A recap you can scope to any date range doubles as a training-analysis tool: "show me June–November 2025, my marathon block."
+- **The stats you always wanted but never knew you needed (guiding principle, 2026-12-01).** COROS, Garmin Connect and Amazfit dashboards already show what people know to ask for, and they do it well. Split Screen shouldn't compete with them on those. Every card should pass one test: *would the watch app ever show you this?* If yes, it's a supporting stat at most. The Garmin commemoration page is the model: it showed things that were never missed until they appeared.
 
 ## 2. Who it's for
 
@@ -20,6 +21,11 @@ Two audiences, two layers (decided 2026-11-29):
 - **Victory Lap is for everyone:** hobby joggers and multisport people on Strava who want their year in review back without paying. Fun, simple, shareable.
 - **Split Screen as a whole is for performance:** coaches and athletes training for a race, who want to analyze a block, see their threshold and training paces, and track fitness run by run. Deep Dive and the Performance Lab (§6.10) are built for them, and the Run Score (§10) is the headline feature.
 - Later: Garmin exports too. The current Garmin site already works on normalized activity records, so a Garmin importer is close to free.
+
+## 2b. Pricing (decided 2026-12-01)
+- **Free:** Victory Lap (the calendar-year recap and share cards) **and the Run Score** for every run, with its breakdown and the Fitness Score trend. The Run Score is what gets people to try Split Screen and come back, so it stays free.
+- **Paid (Split Screen):** the drag-anywhere timeline and block comparisons, Deep Dive, the Performance Lab (threshold, training paces, training load), the efficiency profile, and longer-term trend analysis. Paid tiers sell depth of analysis; nothing basic is held back.
+- Price and payment provider are still to decide. Everything still runs in the browser; paying shouldn't mean uploading data.
 
 ## 3. User flow
 
@@ -64,6 +70,12 @@ The recap has two modes:
 - **Deep Dive:** a dashboard of every metric for coaches, serious athletes and data nerds (§6.9), with the timeline scrubber (§5).
 
 **Top-3 rule:** every "most / biggest / fastest / longest" card shows the winner large, with the 2nd and 3rd smaller underneath ("runner-up", "third"). Tap any of the three to see that activity. If there's a tie, both get the same rank.
+
+**Victory Lap additions (requested 2026-12-01):**
+- **Streaks card:** the longest run streak (days in a row with a run) and the longest exercise streak (days in a row with any activity), plus the current streak of each, with the dates. Top-3 rule applies. "Your longest run streak: 23 days (Mar 4 – Mar 26)."
+- **Animations in a running and moving aesthetic** on every card: numbers that count up like a race clock, lines that draw themselves like a GPS track, cards that slide in like runners down a lane, a finish-line wipe between cards, and lap-counter progress.
+- **Save to share in one tap:** every card can be saved as an **image** (PNG) or as the **animation itself** (a short video, recorded in the browser with no upload), sized for stories, with "made with Split Screen" on it.
+- **Percentiles against other runners** ("you ran more days than __% of runners; more miles, more time, more treadmill, more repeats of the same route"). See "Comparing with other runners" below for what's possible.
 
 Keep from the current Garmin page, scoped to the selected range:
 
@@ -257,6 +269,37 @@ Also:
 - On the page (short version): "Your Run Score compares this run with every run you've done. Early runs score lower even when they felt just as hard. That's your fitness growing, not a bad run. It's a trend line, not a verdict; trust how it felt."
 - Every athlete is calibrated on their own runs (efficiency profile below), so scores aren't comparable between people. A 90 for one runner isn't a 90 for another.
 
+**Name (decided 2026-12-01): it stays "Run Score".** Other names considered and rejected: Split Score, CPE ("computer perceived effort"), Legs, Engine, Gas Tank, Pulse, Readout, Body Check, Form Check, RBP.
+
+**Comparison window: the previous 12 weeks (decided 2026-12-01; replaces the 2026-11-30 "whole history" decision).**
+- The whole-history scale was chosen with a year-in-review in mind. As a live app, a run is more useful judged against **your recent self** (the last N weeks): "how did my body perform today, compared with how I've been lately?" That's also what the good-day / off-day line on each card already does.
+- **One score, one line, not two scores:**
+  - **The Run Score** compares a run with your runs from the previous 12 weeks (about one training block). Each run uses only runs before it. A great day scores high whether you're in peak shape or coming back.
+  - **The Fitness Score line** shows long-term progress over all time (already built: the continuous VO₂max-like line). Progress lives here, not in the score.
+  - So there's no second "run score" to confuse people. The score answers "was today good for me right now?" and the line answers "am I getting fitter?"
+- **For data nerds (paid tier):** a "compare against" switch for the window (6 weeks / 12 weeks / 1 year / all time), with all-time being today's behavior.
+- **To do (next build):** implement the 12-week window, then re-validate before it ships: races vs training runs, the athlete's labels and held-out checks, all under the recent-window score. The labels' expectations may shift (e.g. "early runs score lower" stops being true).
+
+**Live data (if Split Screen connects to Garmin, COROS or Strava later).**
+- **Each run is scored when it arrives, using only data from before it, and the score is frozen.** It never changes later, the way a sleep score doesn't change. With a recent-window score this is natural: a new run is compared with the previous N weeks.
+- **The same rule applies to uploads:** process the history in order and score each run as if it had just arrived, so uploaded and live scores mean the same thing.
+- The Fitness Score line simply extends with each new run.
+- What can be recomputed: the efficiency profile (heat, hills, terrain) updates as data arrives. Already-shown scores stay frozen, with a note if the model version changed.
+
+**The score measures; the athlete interprets (product philosophy, decided 2026-12-01).**
+- **The Run Score is a performance index derived from activity data:** how well your *body* performed on this run compared with your other runs. It does not measure, grade or replace perceived effort (RPE). Runners track RPE themselves, and should.
+- **It deliberately knows nothing about sleep, food, stress or illness.** That's the point. A low score on a day you slept 5 hours and lived on apple juice is the score working: you supply the context. The model never pretends to be a coach that knows why.
+- **Say "performance index", not "a measurement of physiological efficiency"**, on the page and in the methods.
+- **Reading the score next to your own RPE** (shown as prompts to interpret, never as diagnoses or training advice):
+
+| | Low RPE (felt easy) | High RPE (felt hard) |
+|---|---|---|
+| **High score** | Great day: efficient and felt easy | Strong output that took a lot |
+| **Low score** | A mismatch worth a look (heat, terrain, a watch glitch?) | Rough day; maybe a recovery signal |
+
+- Strava's export has a "Perceived Exertion" column. When a user has logged RPE, the app can show this pairing automatically. Otherwise the runner keeps it in their own head or log.
+- The central question isn't "how good are you?" It's "how are you doing compared with yourself?"
+
 One model, two numbers:
 
 - **Run Score, 1–100:** every run you've ever done on one scale. Early runs land low (around 20). As you get fitter, typical runs climb to 50–70, and PRs, great long runs and days where your heart rate was much lower than usual reach 90+. Two runs on the same route score differently if their pace and heart rate differ.
@@ -426,6 +469,15 @@ People respond differently to heat, hills, rough ground, stops and intensity. So
 
 **Explainability (built).** Every score shows its three factors like a sleep score: a rating out of 100, its share of the score, and one plain sentence each. "Heart vs pace" says where this run sits in your whole history *and* whether it was a good or off day against your recent runs ("172 bpm at 10:49/mi… an off day: 28 bpm higher than your recent runs predict for this pace. Heat, short sleep, under-fueling or getting sick can do that."). The worst-scoring run in the test set was titled "Hot day -> retreat to the trails".
 
+**Less circular validation to add (from outside review, 2026-12-01).** The 0.94 correlation with Garmin VO₂max shows the Fitness Score tracks what Garmin's estimate tracks, but Garmin's estimate also comes from heart rate and pace, so it isn't fully independent evidence of performance quality. Garmin's race predictors are derived from its VO₂max, so they share the same weakness. Stronger checks to add:
+1. **Predict real races:** use only fitness as of the day before each race to predict the actual finish time (chip times are in the titles for ~18 races), and report the error against a baseline (e.g. the previous race's time scaled by distance).
+2. **Repeated standardized efforts:** the same route at similar effort over time (route matching exists in `prototype/`): does the score's trend match the pace and heart-rate trend on that route?
+3. **Future performance:** does today's Fitness Score predict pace at a given heart rate 2–6 weeks later better than the current pace-only baseline?
+4. **Other runners:** the generalization milestone. Different fitness levels, training histories and watches (wrist vs strap heart rate, GPS quality).
+5. **Large browser exports:** test memory and speed on multi-GB archives.
+
+**Open design question (weights):** with size at 25%, a long, middling run can outscore a short, very efficient one. Is that the intended meaning of "how well your body performed"? Decide before tuning the weights.
+
 **Prior art, and what's new here.** Per-run "heart rate vs pace" scores already exist on watches: [Polar Running Index](https://support.polar.com/en/running-index) (a VO₂max-like number per run), [COROS Efficiency Score](https://coros.com/stories/coros-coaches/c/how-to-use-efficiency-score) (HR vs what's expected at that pace, based on the last 42 days), and Garmin's Performance Condition (during a run). The methods page should cite them. What Split Screen adds:
 - **One 1–100 score per run** that combines condition (HR vs pace), speed for the distance and size, on one scale across your whole history, like a sleep score but for runs.
 - **It works from any watch's data** via the Strava export, with no device lock-in.
@@ -439,6 +491,48 @@ People respond differently to heat, hills, rough ground, stops and intensity. So
 - **Optical HR glitches:** wrist HR sometimes locks onto cadence, giving a sudden 170+ at easy pace. Detect HR that tracks cadence or jumps implausibly, and drop those chunks.
 
 **References to verify before the methods page:** Minetti et al. 2002 (slope cost), ACSM metabolic equations, Swain et al. 1994 (%HRmax vs %VO₂max), Riegel 1981 (distance–time power law), Daniels & Gilbert 1979 (oxygen cost and time to exhaustion), Banister TRIMP (training load), Friel (LTHR from a 30-minute effort).
+
+## 10b. Comparing with other runners, and live connections (researched 2026-12-01)
+
+**Decisions (2026-12-01): Split Screen uses uploaded exports only; live connections are tabled. Percentiles against other runners need another source; research continues** (options below: opt-in Split Screen summaries, published population figures).
+
+**Percentiles ("more miles than X% of runners"):**
+- **Not possible through Strava's API.** Since November 2024, apps using the API may only show a user their own data, never other users' data, even public data, and may not use API data in AI models. A June 2026 report says the terms were tightened again (analytics dashboards, leaderboards). Check the current Strava API Agreement before any API use. Sources: [DC Rainmaker](https://dcrainmaker.com/2024/11/stravas-changes-to-kill-off-apps.html), [TechRepublic, June 2026](https://www.techrepublic.com/article/news-strava-api-scraping-crackdown/).
+- **Possible as "compared with other Split Screen runners":** with opt-in consent, the browser sends only anonymous yearly summary numbers (total miles, days run, hours, treadmill share, longest streak; no routes, no locations, no names attached). Percentiles come from that pool.
+  - Cold start: until there are enough runners (a few hundred), show the comparison as "coming soon" or use published population figures with a clear label.
+  - This changes the privacy copy: "Your runs stay on your device. If you opt in, only these yearly totals are shared, anonymously."
+- **Possible:** published population numbers (e.g. Strava's own annual Year in Sport report) as rough reference points, clearly labeled.
+
+**The upload design avoids the API restrictions.** People download their own data and analyze it themselves, so no API terms apply. That's a strength worth keeping even if live connections are added.
+
+**Live connections, if wanted later:**
+- **Garmin:** the Connect Developer Program is for businesses; new applications are reported paused ([Terra](https://tryterra.co/blog/garmin-connect-developer-program-pause)). Garmin's newer Personal API gives athletes their own data ([the5krunner, Oct 2026](https://the5krunner.com/2026/10/22/garmin-personal-api/)), possibly a route to live sync without a business agreement. Check the terms.
+- **COROS:** no public developer program found; would need partner contact.
+- **Strava API:** live sync is possible for a user's own data, but the AI-model restriction may affect the Run Score. Get written approval first.
+- **Live sync needs either a server or browser-held access tokens.** Either way, the privacy promise has to be rewritten for it.
+
+## 10c. Training plans and coaching (idea, 2026-12-01; not decided or built)
+
+Other apps let you load a training plan. Split Screen should let you **draft your own**, the way Rachel built her Seattle and Super Hayek marathon blocks by hand: a color-coded 8- or 12-week calendar with each workout written in.
+
+**Plan builder:**
+- A block calendar: one row per week, one cell per day. You type the workout into each cell (for example "6 mi E + 4 strides" or "2 × 3 mi T").
+- Color by workout type. The default key follows Daniels' paces: Easy, Marathon, Threshold, Interval, Repetition, plus Long, Rest, Race and Cross-train. Colors come from the locked chart palette.
+- Templates to start from (blank, 8-week, 12-week, 16-week), with weeks counted back from race day.
+- **Planned vs. done (the part no other app shows well):** after a new export is uploaded, each day shows what was actually run next to what was planned. Then it shows how closely the block was followed, which workouts got skipped or moved, and how the Fitness Score and Run Scores moved through the block. This fits the guiding principle in §1.
+- Training paces can come from the Performance Lab (§6.10), so the plan says "T = 7:05/mi" from the athlete's own fitness.
+- Export or print the plan (PDF, image, calendar file).
+
+**Coaching, three ways to use the plan:**
+1. **Self-coached:** you write the plan yourself (above).
+2. **Find a coach:** a directory of real, credentialed coaches you can hire and pay. Each profile shows certifications (for example USATF, RRCA or UESCA), specialty, price and availability. The coach sees the athlete's plan and results and edits the plan.
+3. **AI coach** following the Jack Daniels method (working name "Jack Daniels"; see the naming caution below). It writes and adjusts a plan from the athlete's Fitness Score, recent volume, race date and goal, using Daniels' training paces and phase structure. No charge for the coach itself (app pricing TBD).
+
+**Things to settle before building:**
+- **Naming the AI coach "Jack Daniels."** He's a real coach, and his name and VDOT are tied to his own company's app (VDOT O2), which already sells Daniels-based plans and certifies coaches. An AI using his name could look like he endorses it. "Jack Daniel's" is also a heavily defended whiskey trademark. Safer: give the AI coach its own name and say it follows "the Daniels method, from *Daniels' Running Formula*." Paces are computed from the published equations; the book's tables and text aren't reproduced. Possibly reach out to VDOT O2 about a partnership instead.
+- **Privacy:** a human coach seeing your runs means data leaves the browser. That needs accounts, a server, and consent. The privacy promise (§9) would become "your runs stay on your device unless you share them with a coach."
+- **Coach marketplace:** checking credentials, payments to coaches (for example Stripe Connect), a platform fee or not, disputes, and liability for injury advice.
+- **AI coach:** language-model costs per athlete, guardrails (injury, illness, pregnancy, eating-disorder signs → see a professional), and being clear that it isn't a human coach.
 
 ## 11. Look and feel
 
@@ -508,9 +602,17 @@ With `prefers-reduced-motion`, show the finished logo with no motion.
 4½. **M4.5 — Performance Lab** (§6.10): threshold, training paces, training load, decoupling, race predictor. It depends on the Fitness Score and the distance curve from M4.
 5. **M5 — Garmin importer**, friend comparisons (for example, compare two people's shared cards).
 
+**Next session (planned 2026-12-01):** (1) a Run Score model prototype, (2) one prototype site with every visual in this spec, built from the first athlete's data in the locked palette and fonts, (3) her review: which charts work, new chart ideas, and grouping charts into sections so the page isn't chart after chart. The Python port decision is still open (recommended: Python for the model, research and tests, plus a small JavaScript version for the browser, kept in sync by a parity test). The full build history is in `process.md`.
+
+**Extras built along the way:** `tools/vo2page.js` draws Garmin's unrounded VO₂max (maxMet × 3.5) as an interactive chart that shows each reading on hover, next to the whole number Garmin displayed. That could become a Split Screen card for Garmin users: "Your VO₂max, with the decimals Garmin hides."
+
 ## 14. Open questions
 
 - Name: **Split Screen** (picked 2026-11-29). The year-end recap is **Victory Lap** (decided). Training analysis is "Deep Dive" for now (Film Room?). Still need a domain (e.g. splitscreen.run) and a trademark check.
 - ~~Name required?~~ **Required (decided 2026-11-29).** First and last name, trimmed, 1–50 characters each. Don't block obviously fake names; just count them.
 - Units: miles/km toggle, defaulting from the browser locale?
+- Price for the paid tier, and how to take payment while keeping all data in the browser.
+- Where percentile comparisons come from (Strava's API is ruled out; see §10b).
+- Opt-in anonymous summary sharing for percentiles: yes or no?
 - Friend comparison without storing data: compare two exported share images, or a small opt-in summary someone pastes in?
+- Training plans and coaching (§10c): free or paid? The AI coach's name. Build the coach directory, or partner with an existing one?

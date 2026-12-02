@@ -224,6 +224,14 @@ What Split Screen adds:
 - **Citations marked *(verify)* in `SOURCES.md`** need checking against the full papers.
 - **Next:** port the model to Python (research code, tests and validation in Python; a small JavaScript version for the browser, kept in sync by a test), then build the site.
 
+## 14b. Outside review and product decisions (December 1, 2026)
+
+The concept was described to another AI assistant for an outside view. Its main critiques, and the decisions that followed:
+- **"Does the score measure RPE?"** No, and it isn't meant to. The Run Score is a performance index (what the body did, compared with your history). RPE is the runner's own perceived effort, which they track themselves. The two are meant to be read side by side. Deliberately, the score knows nothing about sleep, food or stress: the runner supplies the context ("5 hours of sleep and apple juice, that tracks"). **The technology measures; the athlete interprets.**
+- **Circular validation:** fair point. Garmin's VO₂max also comes from heart rate and pace, so a 0.94 correlation shows agreement with Garmin's estimate, not independent proof of performance quality. Planned less-circular checks: predicting real race times from fitness the day before, repeated same-route efforts, predicting future performance, and other runners (SPEC §10).
+- **Weights:** a long, middling run can outscore a short, very efficient one at the current 50/25/25 split. This is a design decision to make deliberately.
+- **Pricing:** Victory Lap and the Run Score are free. Split Screen's deeper analysis (timeline blocks, Deep Dive, Performance Lab, efficiency profile) is paid.
+
 ## 15. Where things are
 
 | Path | What it is |

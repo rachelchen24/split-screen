@@ -116,6 +116,12 @@ Keep from the current Garmin page, scoped to the selected range:
 - Show each group's date span ("Mar–Apr 2025 vs Sep–Oct 2026") so it's clear what's being compared.
 - Under the tiles, a **fitness trend**: pace and HR for every run on the route over time, with a robust trend line (Theil–Sen, so one bad day doesn't swing it). For HR, also show pace per heartbeat (speed ÷ HR), which captures "same pace, lower HR" in one number.
 
+### 6.7b New: Personal route heatmap (added 2026-12-02)
+- Every GPS track you've ever run drawn together on one map. Streets you run often glow brighter, and one-off routes stay faint. It only uses your own runs, never anyone else's.
+- Pan and zoom, and filter by the selected date range and activity type.
+- Draw the tracks on a canvas layer over the map tiles, because thousands of SVG lines would be too slow.
+- **Privacy:** in-app only. It shows exactly where you start and finish, so it follows the §3 rule: share images never include it.
+
 ### 6.8 New: Run Score (§10)
 - "Your most impressive run of this period" with its score and what drove it.
 - Score distribution over the range, plus your top 5.
@@ -231,7 +237,7 @@ The slow part is decompressing and parsing hundreds or thousands of activity fil
 | Stage | Input | Unlocks | Expected time |
 |---|---|---|---|
 | 1. Read zip index + `activities.csv` | CSV | Totals, averages, equivalents, pie charts, biggest weeks, fastest runs, timeline | < 2 s |
-| 2. Parse activity files (in a Web Worker) | `.fit.gz` / `.gpx` / `.tcx` | Map line, home city, routes, HR/elevation details | seconds to ~1 min |
+| 2. Parse activity files (in a Web Worker) | `.fit.gz` / `.gpx` / `.tcx` | Map line, home city, routes, route heatmap, HR/elevation details | seconds to ~1 min |
 | 3. Route matching | GPS tracks | Regular routes + trends | a few s |
 | 4. Run Score model fit | per-run features | Run Score cards | < 2 s |
 
